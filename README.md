@@ -72,42 +72,47 @@ flowchart TD
 FinXGuard/
 ├── backend/                            # Analytics & Feedback REST Backend
 │   ├── src/main/java/com/finxguard/backend/
+│   │   ├── auth/                       # AuthService, SessionAuthenticationFilter, Supabase verifier
 │   │   ├── controller/                 # AnalyticsController, TransactionController, FeedbackController
-│   │   ├── model/                      # Transaction, FraudFeedback entities
+│   │   ├── dao/                        # Direct JDBC TransactionJdbcDao (DataSourceUtils managed)
+│   │   ├── model/                      # Transaction, FraudFeedback, AppUser entities
 │   │   ├── repository/                 # TransactionRepository, FraudFeedbackRepository
-│   │   └── service/
-│   └── pom.xml
+│   │   └── service/                    # TransactionService, AuthService, FeedbackService
+│   └── pom.xml                         # Spring Boot 4.1.1 + Actuator + Prometheus
 │
 ├── consumer_service/                   # Kafka Consumer, Feature Engineering & Decision Engine
 │   ├── src/main/java/com/finxguard/consumer_service/
-│   │   ├── client/RuleEngineClient.java
+│   │   ├── client/RuleEngineClient.java (X-Internal-Service-Key secured)
+│   │   ├── dao/TransactionJdbcDao.java (Direct JDBC historical behavioral aggregates)
 │   │   ├── model/                      # Transaction, TransactionEvent, RuleResult DTOs
 │   │   ├── repository/TransactionRepository.java
-│   │   └── service/                    # KafkaConsumerService, DecisionEngine, FeatureEngineeringService
-│   └── pom.xml
+│   │   └── service/                    # KafkaConsumerService, DecisionEngine, FeatureEngineeringService, TransactionMetrics
+│   └── pom.xml                         # Spring Boot 4.1.1 + Kafka + Direct JDBC + Actuator
 │
 ├── producer-service/                   # CSV Streamer & Kafka Event Producer
 │   ├── src/main/java/com/finxguard/producer/
 │   │   ├── controller/TransactionProducerController.java
 │   │   ├── model/TransactionEvent.java
 │   │   └── service/                    # CsvStreamProducerService, KafkaProducerService
-│   └── pom.xml
+│   └── pom.xml                         # Spring Boot 4.1.1 + Kafka + Actuator
 │
 ├── rules_engine/                       # Redis OOP Multi-Rules Engine
 │   ├── src/main/java/com/finxguard/rules_engine/
+│   │   ├── auth/                       # InternalServiceAuthFilter (X-Internal-Service-Key check)
 │   │   ├── controller/VelocityRuleController.java
 │   │   ├── rule/                       # VelocityRule, AmountRule, DeviceRule, LocationRule, MerchantRule
 │   │   └── service/VelocityRuleService.java
-│   └── pom.xml
+│   └── pom.xml                         # Spring Boot 4.1.1 + Redis + Actuator + Prometheus
 │
 ├── ml/                                 # Smile ML Engine & Model Training
-│   ├── model/fraud_model.ser           # Serialized Model Bundle (weights, mean, std, threshold)
-│   ├── src/main/java/com/example/     # FraudScorer, ModelBundle, LoadData, SplitData, TrainModel, SaveModel
-│   └── pom.xml
+│   ├── model/                          # Serialized Model Bundles (fraud_model.ser, app_fraud_model.ser)
+│   ├── src/main/java/com/example/      # FraudScorer, ApplicationFraudScorer, RealisticDatasetValidator
+│   └── pom.xml                         # Smile ML 3.1.1, sub-microsecond inference
 │
-├── Frontend/                           # React 18 Live Dashboard
+├── Frontend/                           # React 18 Live Dashboard & UI/UX
 │   ├── src/
-│   │   ├── components/                 # Navbar, StatCard, StreamControl, AnalyticsCharts, TransactionTable, FeedbackModal
+│   │   ├── components/                 # Navbar, StatCard, AnalyticsCharts, TransactionTable, FeedbackModal
+│   │   ├── pages/                      # User & Admin Portals, MakeTransaction, DetectionMonitoring, Auth
 │   │   ├── App.jsx
 │   │   └── main.jsx
 │   ├── index.html
@@ -115,7 +120,8 @@ FinXGuard/
 │   └── package.json
 │
 ├── database/
-│   └── schema.sql                      # PostgreSQL schema (transactions, fraud_feedback)
+│   ├── schema.sql                      # PostgreSQL 24-column audit ledger & feedback schemas
+│   └── supabase_auth_migration.sql     # Supabase RBAC user profiles & synchronizer
 │
 ├── docker/
 │   └── docker-compose.yml              # Container setup (PostgreSQL, Redpanda, Redis)

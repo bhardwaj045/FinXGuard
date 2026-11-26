@@ -55,6 +55,32 @@ export default function Login({ role: initialRole = 'USER' }) {
             <Shield className="h-6 w-6" />
           </div>
 
+          {/* Portal Switcher Selector */}
+          <div className="mb-5 flex rounded-xl border border-[#29445D] bg-[#0D2033] p-1">
+            <button
+              type="button"
+              onClick={() => navigate('/user/login')}
+              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
+                activeRole === 'USER'
+                  ? 'bg-[#19C99A] text-[#07111F] shadow'
+                  : 'text-[#9FB0C3] hover:text-[#F4F7FB]'
+              }`}
+            >
+              User Login
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/login')}
+              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
+                activeRole === 'ADMIN'
+                  ? 'bg-[#19C99A] text-[#07111F] shadow'
+                  : 'text-[#9FB0C3] hover:text-[#F4F7FB]'
+              }`}
+            >
+              Admin Login
+            </button>
+          </div>
+
           <h1 className="text-3xl font-bold tracking-tight text-[#F4F7FB] sm:text-4xl">
             {activeRole === 'ADMIN'
               ? 'Administrator Login'
