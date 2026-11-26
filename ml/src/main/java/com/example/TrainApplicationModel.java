@@ -13,8 +13,8 @@ public class TrainApplicationModel {
 
         System.out.println("=== FinXGuard Application ML Model Training ===");
 
-        final int numLegit = 9500;
-        final int numFraud = 500;
+        final int numLegit = 6000;
+        final int numFraud = 1500;
         final int total = numLegit + numFraud;
         final int features = 10;
 
@@ -33,106 +33,35 @@ public class TrainApplicationModel {
             double userBaselineAmount;
             double amountDeviationRatio;
 
-            // -----------------------------------------------------
-            // First-time users
-            // -----------------------------------------------------
-            if (rand.nextDouble() < 0.30) {
-
+            if (rand.nextDouble() < 0.25) {
                 priorApprovedCount = 0;
                 userBaselineAmount = 0.0;
-
-                // Normal first transaction
-                currentAmount = 50.0 + rand.nextDouble() * 4950.0;
-
-                // No personal history => deviation is neutral
+                currentAmount = 20.0 + rand.nextDouble() * 300.0;
                 amountDeviationRatio = 1.0;
-
-            }
-            // -----------------------------------------------------
-            // Existing users
-            // -----------------------------------------------------
-            else {
-
-                priorApprovedCount = 1 + rand.nextInt(20);
-
-                if (priorApprovedCount >= 3) {
-
-                    // Personal baseline
-                    userBaselineAmount =
-                            200.0 + rand.nextDouble() * 3000.0;
-
-                    /*
-                     * Generate a normal transaction around the
-                     * user's normal spending level.
-                     *
-                     * This prevents the model from learning that
-                     * every existing-user transaction is suspicious.
-                     */
-                    double multiplier =
-                            0.50 + rand.nextDouble() * 2.0;
-
-                    currentAmount =
-                            userBaselineAmount * multiplier;
-
-                    amountDeviationRatio =
-                            currentAmount / userBaselineAmount;
-
-                } else {
-
-                    // Not enough history for personal baseline
-                    userBaselineAmount = 0.0;
-
-                    currentAmount =
-                            50.0 + rand.nextDouble() * 4950.0;
-
-                    amountDeviationRatio = 1.0;
-                }
-            }
-
-            // -----------------------------------------------------
-            // Other behavioral features
-            // -----------------------------------------------------
-
-            int velocityCount = rand.nextInt(4);
-
-            double newDevice =
-                    rand.nextDouble() < 0.05 ? 1.0 : 0.0;
-
-            double newCountry =
-                    rand.nextDouble() < 0.02 ? 1.0 : 0.0;
-
-            double highRiskMerchant =
-                    rand.nextDouble() < 0.03 ? 1.0 : 0.0;
-
-            double channelEncoding;
-
-            double channelRandom = rand.nextDouble();
-
-            if (channelRandom < 0.70) {
-                channelEncoding = 1.0;       // WEB
-            } else if (channelRandom < 0.90) {
-                channelEncoding = 0.5;       // OTHER
             } else {
-                channelEncoding = 0.0;       // POS
+                priorApprovedCount = 3 + rand.nextInt(25);
+                userBaselineAmount = 100.0 + rand.nextDouble() * 400.0;
+                double multiplier = 0.40 + rand.nextDouble() * 1.8;
+                currentAmount = userBaselineAmount * multiplier;
+                amountDeviationRatio = currentAmount / userBaselineAmount;
             }
 
-            /*
-             * Important:
-             *
-             * Legitimate transactions should normally NOT have
-             * a 15x personal amount anomaly.
-             */
-            double highAmount = 0.0;
+            int velocityCount = rand.nextInt(2); // 0 or 1
+            double newDevice = rand.nextDouble() < 0.02 ? 1.0 : 0.0;
+            double newCountry = rand.nextDouble() < 0.01 ? 1.0 : 0.0;
+            double highRiskMerchant = rand.nextDouble() < 0.02 ? 1.0 : 0.0;
+            double channelEncoding = rand.nextDouble() < 0.60 ? 1.0 : 0.5;
+            double highAmount = amountDeviationRatio >= 10.0 ? 1.0 : 0.0;
 
             x[i] = new double[]{
                     currentAmount,
                     amountDeviationRatio,
-                    velocityCount,
+                    (double) velocityCount,
                     newDevice,
                     newCountry,
                     highRiskMerchant,
                     channelEncoding,
-                    priorApprovedCount,
+                    (double) priorApprovedCount,
                     userBaselineAmount,
                     highAmount
             };
@@ -141,80 +70,79 @@ public class TrainApplicationModel {
         }
 
         // =========================================================
-        // 2. FRAUDULENT TRANSACTIONS
+        // 2. FRAUDULENT TRANSACTIONS (Multi-Archetype Fraud Distribution)
         // =========================================================
         for (int i = 0; i < numFraud; i++) {
-
             int idx = numLegit + i;
+            int pattern = rand.nextInt(4);
 
-            /*
-             * Fraud transactions have a much wider amount range.
-             */
-            double currentAmount =
-                    15000.0 + rand.nextDouble() * 85000.0;
+            double currentAmount;
+            double userBaselineAmount;
+            double amountDeviationRatio;
+            int velocityCount;
+            double newDevice;
+            double newCountry;
+            double highRiskMerchant;
+            double channelEncoding = 1.0; // mostly online
+            long priorApprovedCount;
+            double highAmount;
 
-            /*
-             * Existing user baseline.
-             */
-            double userBaselineAmount =
-                    500.0 + rand.nextDouble() * 2000.0;
-
-            /*
-             * Large personal spending deviation.
-             */
-            double amountDeviationRatio =
-                    currentAmount /
-                    Math.max(userBaselineAmount, 1.0);
-
-            /*
-             * Higher velocity.
-             */
-            int velocityCount =
-                    3 + rand.nextInt(10);
-
-            /*
-             * New device is common in fraud.
-             */
-            double newDevice =
-                    rand.nextDouble() < 0.85 ? 1.0 : 0.0;
-
-            /*
-             * New country is common in fraud.
-             */
-            double newCountry =
-                    rand.nextDouble() < 0.70 ? 1.0 : 0.0;
-
-            /*
-             * High-risk merchant category.
-             */
-            double highRiskMerchant =
-                    rand.nextDouble() < 0.60 ? 1.0 : 0.0;
-
-            /*
-             * Fraud is more commonly online.
-             */
-            double channelEncoding =
-                    rand.nextDouble() < 0.90
-                            ? 1.0
-                            : 0.5;
-
-            long priorApprovedCount =
-                    rand.nextInt(5);
-
-            double highAmount =
-                    amountDeviationRatio >= 15.0
-                            ? 1.0
-                            : 0.0;
+            switch (pattern) {
+                case 0 -> { // Account Takeover & Large Anomalous Burst
+                    userBaselineAmount = 100.0 + rand.nextDouble() * 250.0;
+                    currentAmount = userBaselineAmount * (12.0 + rand.nextDouble() * 25.0);
+                    amountDeviationRatio = currentAmount / userBaselineAmount;
+                    velocityCount = 4 + rand.nextInt(6);
+                    newDevice = 1.0;
+                    newCountry = rand.nextDouble() < 0.60 ? 1.0 : 0.0;
+                    highRiskMerchant = rand.nextDouble() < 0.40 ? 1.0 : 0.0;
+                    priorApprovedCount = 4 + rand.nextInt(15);
+                    highAmount = 1.0;
+                }
+                case 1 -> { // Rapid Card Testing / High Velocity
+                    userBaselineAmount = 50.0 + rand.nextDouble() * 100.0;
+                    currentAmount = 150.0 + rand.nextDouble() * 600.0;
+                    amountDeviationRatio = currentAmount / userBaselineAmount;
+                    velocityCount = 5 + rand.nextInt(6);
+                    newDevice = rand.nextDouble() < 0.70 ? 1.0 : 0.0;
+                    newCountry = rand.nextDouble() < 0.30 ? 1.0 : 0.0;
+                    highRiskMerchant = 1.0;
+                    priorApprovedCount = 1 + rand.nextInt(5);
+                    highAmount = 0.0;
+                }
+                case 2 -> { // International Card-Not-Present
+                    userBaselineAmount = 200.0 + rand.nextDouble() * 300.0;
+                    currentAmount = userBaselineAmount * (4.0 + rand.nextDouble() * 8.0);
+                    amountDeviationRatio = currentAmount / userBaselineAmount;
+                    velocityCount = 2 + rand.nextInt(4);
+                    newDevice = 1.0;
+                    newCountry = 1.0;
+                    highRiskMerchant = 1.0;
+                    priorApprovedCount = 5 + rand.nextInt(20);
+                    highAmount = 1.0;
+                }
+                default -> { // First-Time High-Risk Extraction
+                    userBaselineAmount = 0.0;
+                    currentAmount = 3000.0 + rand.nextDouble() * 7000.0;
+                    amountDeviationRatio = 1.0;
+                    velocityCount = 3 + rand.nextInt(4);
+                    newDevice = 1.0;
+                    newCountry = rand.nextDouble() < 0.70 ? 1.0 : 0.0;
+                    highRiskMerchant = 1.0;
+                    priorApprovedCount = 0;
+                    highAmount = 1.0;
+                }
+            }
 
             x[idx] = new double[]{
                     currentAmount,
                     amountDeviationRatio,
-                    velocityCount,
+                    (double) velocityCount,
                     newDevice,
                     newCountry,
                     highRiskMerchant,
                     channelEncoding,
-                    priorApprovedCount,
+                    (double) priorApprovedCount,
                     userBaselineAmount,
                     highAmount
             };
@@ -229,27 +157,20 @@ public class TrainApplicationModel {
         double[] std = new double[features];
 
         for (int j = 0; j < features; j++) {
-
             double sum = 0.0;
-
             for (int i = 0; i < total; i++) {
                 sum += x[i][j];
             }
-
             mean[j] = sum / total;
         }
 
         for (int j = 0; j < features; j++) {
-
             double sum = 0.0;
-
             for (int i = 0; i < total; i++) {
                 double diff = x[i][j] - mean[j];
                 sum += diff * diff;
             }
-
             std[j] = Math.sqrt(sum / total);
-
             if (std[j] == 0.0) {
                 std[j] = 1.0;
             }
@@ -258,94 +179,57 @@ public class TrainApplicationModel {
         double[][] scaledX = new double[total][features];
 
         for (int i = 0; i < total; i++) {
-
             for (int j = 0; j < features; j++) {
-
-                scaledX[i][j] =
-                        (x[i][j] - mean[j]) / std[j];
+                scaledX[i][j] = (x[i][j] - mean[j]) / std[j];
             }
         }
 
         // =========================================================
         // 4. TRAIN LOGISTIC REGRESSION
         // =========================================================
-        LogisticRegression model =
-                LogisticRegression.fit(scaledX, y);
+        LogisticRegression model = LogisticRegression.fit(scaledX, y);
 
         // =========================================================
         // 5. CREATE MODEL BUNDLE
         // =========================================================
-        ModelBundle bundle =
-                new ModelBundle(
-                        model,
-                        mean,
-                        std,
-                        0.50,
-                        "app_v1"
-                );
+        ModelBundle bundle = new ModelBundle(
+                model,
+                mean,
+                std,
+                0.50,
+                "app_v1"
+        );
 
         // =========================================================
         // 6. SAVE MODEL
         // =========================================================
-
-        File modelDir =
-                new File("model");
-
+        File modelDir = new File("model");
         if (!modelDir.exists()) {
             modelDir.mkdirs();
         }
 
-        File modelFile =
-                new File(
-                        "model/app_fraud_model.ser"
-                );
-
-        try (ObjectOutputStream out =
-                     new ObjectOutputStream(
-                             new FileOutputStream(modelFile))) {
-
+        File modelFile = new File("model/app_fraud_model.ser");
+        try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(modelFile))) {
             out.writeObject(bundle);
         }
 
         // Copy to resources
-        File resourceDir =
-                new File(
-                        "src/main/resources/model"
-                );
-
+        File resourceDir = new File("src/main/resources/model");
         if (!resourceDir.exists()) {
             resourceDir.mkdirs();
         }
 
-        File resourceFile =
-                new File(
-                        resourceDir,
-                        "app_fraud_model.ser"
-                );
-
-        try (
-                java.io.InputStream in =
-                        new java.io.FileInputStream(modelFile);
-
-                java.io.OutputStream out =
-                        new java.io.FileOutputStream(resourceFile)
-        ) {
-
+        File resourceFile = new File(resourceDir, "app_fraud_model.ser");
+        try (java.io.InputStream in = new java.io.FileInputStream(modelFile);
+             java.io.OutputStream out = new java.io.FileOutputStream(resourceFile)) {
             byte[] buffer = new byte[8192];
-
             int length;
-
             while ((length = in.read(buffer)) != -1) {
                 out.write(buffer, 0, length);
             }
         }
 
-        System.out.println(
-                "Application Model Trained Successfully."
-        );
-
-        System.out.println(
-                "Saved app_fraud_model.ser to model/ and src/main/resources/model/"
-        );
+        System.out.println("Application Model Trained Successfully.");
+        System.out.println("Saved app_fraud_model.ser to model/ and src/main/resources/model/");
     }
 }

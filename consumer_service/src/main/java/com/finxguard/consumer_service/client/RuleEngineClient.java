@@ -11,10 +11,15 @@ import com.finxguard.consumer_service.model.TransactionEvent;
 public class RuleEngineClient {
 
     private final RestClient restClient;
+    private final String internalServiceKey;
 
-    public RuleEngineClient(@Value("${rule.engine.url:http://localhost:8083}") String baseUrl) {
+    public RuleEngineClient(
+            @Value("${rule.engine.url:http://localhost:8083}") String baseUrl,
+            @Value("${finxguard.service.internal-key:}") String internalServiceKey) {
+        this.internalServiceKey = internalServiceKey;
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
+                .defaultHeader("X-Internal-Service-Key", internalServiceKey != null ? internalServiceKey : "")
                 .build();
     }
 

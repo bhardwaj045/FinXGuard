@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +25,30 @@ public class AuthService {
     private final BCryptPasswordEncoder passwordEncoder =
             new BCryptPasswordEncoder();
     private final String adminRegistrationKey;
+
+    public static final int MIN_ADMIN_KEY_LENGTH = 16;
+    public static final Set<String> DISALLOWED_ADMIN_KEYS = Set.of(
+            "FinXGuardAdmin2026",
+            "admin",
+            "admin123",
+            "password",
+            "secret",
+            "default",
+            "root",
+            "12345678"
+    );
+
+    public static boolean isSecureAdminKey(String key) {
+        if (key == null || key.isBlank() || key.trim().length() < MIN_ADMIN_KEY_LENGTH) {
+            return false;
+        }
+        for (String disallowed : DISALLOWED_ADMIN_KEYS) {
+            if (disallowed.equalsIgnoreCase(key.trim())) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     public AuthService(
             JdbcTemplate jdbcTemplate,
@@ -194,10 +219,22 @@ public class AuthService {
                 : supabaseUser.role();
 
         if ("ADMIN".equalsIgnoreCase(candidateRole)) {
+            if (accessKey != null && DISALLOWED_ADMIN_KEYS.stream().anyMatch(d -> d.equalsIgnoreCase(accessKey.trim()))) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Default administrator credentials have been permanently removed. A secure environment-configured key is required.");
+            }
+
             if (adminRegistrationKey == null || adminRegistrationKey.isBlank()) {
                 throw new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE,
-                        "Administrator registration is not configured");
+                        "Administrator registration is not configured. Enforce a secure FINXGUARD_ADMIN_REGISTRATION_KEY in the environment.");
+            }
+
+            if (!isSecureAdminKey(adminRegistrationKey)) {
+                throw new ResponseStatusException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Configured administrator registration key does not meet security policy (minimum 16 characters and must not be a default credential).");
             }
 
             if (!constantTimeEquals(adminRegistrationKey, accessKey)) {

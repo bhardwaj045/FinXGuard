@@ -10,6 +10,7 @@ import org.springframework.data.relational.core.mapping.Table;
 public class Transaction {
 
     @Id
+    @Column("id")
     private Long id;
 
     @Column("transaction_id")

@@ -107,6 +107,14 @@ class AuthServiceTest {
                         "Initial Admin",
                         "ADMIN");
 
+        // Default credentials (FinXGuardAdmin2026) must be rejected with 403 Forbidden
+        assertThrows(ResponseStatusException.class, () ->
+                authService.synchronizeSupabaseProfile(
+                        sbAdmin,
+                        "Initial Admin",
+                        "ADMIN",
+                        "FinXGuardAdmin2026"));
+
         // Invalid access key must be rejected with 403 Forbidden
         assertThrows(ResponseStatusException.class, () ->
                 authService.synchronizeSupabaseProfile(
@@ -139,5 +147,15 @@ class AuthServiceTest {
                         "Second Admin",
                         "ADMIN",
                         "test-admin-secret-key"));
+    }
+
+    @Test
+    void securityPolicyEnforcementRejectsWeakAndDefaultKeys() {
+        assertTrue(AuthService.isSecureAdminKey("cryptographically-strong-secret-2026"));
+        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("FinXGuardAdmin2026"));
+        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("admin"));
+        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("short-secret"));
+        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey(null));
+        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("   "));
     }
 }

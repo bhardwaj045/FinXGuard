@@ -19,15 +19,19 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String TOKEN_ATTRIBUTE =
             SessionAuthenticationFilter.class.getName() + ".token";
+    public static final String INTERNAL_KEY_HEADER = "X-Internal-Service-Key";
 
     private final AuthService authService;
     private final SupabaseTokenVerifier tokenVerifier;
+    private final String internalServiceKey;
 
     public SessionAuthenticationFilter(
             AuthService authService,
-            SupabaseTokenVerifier tokenVerifier) {
+            SupabaseTokenVerifier tokenVerifier,
+            @org.springframework.beans.factory.annotation.Value("${finxguard.service.internal-key:}") String internalServiceKey) {
         this.authService = authService;
         this.tokenVerifier = tokenVerifier;
+        this.internalServiceKey = internalServiceKey;
     }
 
     @Override
@@ -41,8 +45,24 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
         String method = request.getMethod();
 
         if ("OPTIONS".equalsIgnoreCase(method)
+                || path.startsWith("/actuator")
                 || isPublicEndpoint(path, method)) {
 
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        // Allow trusted internal service key for inter-service communication
+        String serviceKey = request.getHeader(INTERNAL_KEY_HEADER);
+        if (internalServiceKey != null && !internalServiceKey.isBlank() && internalServiceKey.equals(serviceKey)) {
+            AuthenticatedUser systemUser = new AuthenticatedUser(
+                    "system-internal-service",
+                    "System Service",
+                    "system@internal.finxguard.com",
+                    "ADMIN",
+                    java.time.LocalDateTime.now()
+            );
+            request.setAttribute(AuthContext.REQUEST_ATTRIBUTE, systemUser);
             filterChain.doFilter(request, response);
             return;
         }
