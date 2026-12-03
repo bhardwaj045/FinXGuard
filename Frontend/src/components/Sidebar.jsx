@@ -13,7 +13,7 @@ import {
   LogOut
 } from 'lucide-react';
 
-export default function Sidebar() {
+export default function Sidebar({ mobileOpen = false, onCloseMobile }) {
   const { role, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -45,11 +45,8 @@ export default function Sidebar() {
     navigate('/', { replace: true, state: logoutError ? { logoutError } : null });
   };
 
-  return (
-    <aside
-      className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between p-4 shrink-0 min-h-[calc(100vh-57px)]"
-      aria-label="Main Navigation"
-    >
+  const navContent = (
+    <>
       <div className="space-y-6">
         <div>
           <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider px-3 block mb-2">
@@ -63,6 +60,7 @@ export default function Sidebar() {
                   key={item.path}
                   to={item.path}
                   end
+                  onClick={() => onCloseMobile && onCloseMobile()}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
                       isActive
@@ -89,6 +87,35 @@ export default function Sidebar() {
           <span>Logout</span>
         </button>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop Fixed Sidebar */}
+      <aside
+        className="hidden md:flex md:fixed md:top-[57px] md:left-0 md:bottom-0 w-64 bg-slate-900 border-r border-slate-800 flex-col justify-between p-4 overflow-y-auto z-20"
+        aria-label="Main Navigation"
+      >
+        {navContent}
+      </aside>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileOpen && (
+        <div className="md:hidden fixed inset-0 top-[57px] z-40 flex">
+          <div
+            className="fixed inset-0 top-[57px] bg-slate-950/70 backdrop-blur-sm"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside
+            className="relative z-10 w-64 max-w-[80vw] bg-slate-900 border-r border-slate-800 flex flex-col justify-between p-4 h-full overflow-y-auto shadow-2xl"
+            aria-label="Mobile Navigation"
+          >
+            {navContent}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

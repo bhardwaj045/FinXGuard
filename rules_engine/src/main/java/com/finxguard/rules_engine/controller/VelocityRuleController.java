@@ -31,9 +31,12 @@ public class VelocityRuleController {
             @RequestParam(required = false) Double amount,
             @RequestParam(required = false) String country,
             @RequestParam(required = false) String deviceId,
-            @RequestParam(required = false) String merchantCategory) {
+            @RequestParam(required = false) String merchantCategory,
+            @RequestParam(required = false) Integer velocityThreshold,
+            @RequestParam(required = false) Integer velocityWindow) {
 
-        return velocityRuleService.evaluateRules(userId, amount, country, deviceId, merchantCategory);
+        return velocityRuleService.evaluateRules(
+                userId, amount, country, deviceId, merchantCategory, velocityThreshold, velocityWindow);
     }
 
     @PostMapping("/trusted-history/register")

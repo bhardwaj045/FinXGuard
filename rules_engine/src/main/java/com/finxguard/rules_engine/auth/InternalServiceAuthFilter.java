@@ -1,6 +1,8 @@
 package com.finxguard.rules_engine.auth;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -42,12 +44,21 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
         // Enforce internal service key on service APIs if configured
         if (internalServiceKey != null && !internalServiceKey.isBlank()) {
             String providedKey = request.getHeader(INTERNAL_KEY_HEADER);
-            if (providedKey == null || !internalServiceKey.equals(providedKey)) {
+            if (!constantTimeEquals(internalServiceKey, providedKey)) {
                 response.sendError(HttpStatus.UNAUTHORIZED.value(), "Invalid or missing X-Internal-Service-Key");
                 return;
             }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private static boolean constantTimeEquals(String expected, String supplied) {
+        if (expected == null || supplied == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                supplied.getBytes(StandardCharsets.UTF_8));
     }
 }

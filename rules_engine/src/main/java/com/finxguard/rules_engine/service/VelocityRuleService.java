@@ -30,9 +30,26 @@ public class VelocityRuleService {
             String country,
             String deviceId,
             String merchantCategory) {
+        return evaluateRules(userId, amount, country, deviceId, merchantCategory, null, null);
+    }
+
+    public RuleResult evaluateRules(
+            String userId,
+            Double amount,
+            String country,
+            String deviceId,
+            String merchantCategory,
+            Integer velocityThresholdOverride,
+            Integer velocityWindowOverride) {
 
         int ruleScore = 0;
         List<String> reasons = new ArrayList<>();
+        int effectiveThreshold = velocityThresholdOverride != null && velocityThresholdOverride >= 1
+                ? velocityThresholdOverride
+                : velocityThreshold;
+        int effectiveWindow = velocityWindowOverride != null && velocityWindowOverride >= 10
+                ? velocityWindowOverride
+                : 60;
 
         // Polymorphic rule evaluation over List<AbstractFraudRule>
         for (AbstractFraudRule rule : rules) {
@@ -41,7 +58,7 @@ public class VelocityRuleService {
             }
             AbstractFraudRule configuredRule = rule;
             int score = configuredRule instanceof VelocityRule velocityRule
-                    ? velocityRule.evaluate(userId, velocityThreshold)
+                    ? velocityRule.evaluate(userId, effectiveThreshold, effectiveWindow)
                     : configuredRule.evaluate(userId, amount, country, deviceId, merchantCategory);
             if (score > 0) {
                 ruleScore += score;

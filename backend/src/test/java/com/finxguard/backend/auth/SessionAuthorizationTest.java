@@ -13,10 +13,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
+@TestPropertySource(properties = "finxguard.service.internal-key=test-internal-service-secret-2026")
 class SessionAuthorizationTest {
 
     @Autowired
@@ -115,5 +117,25 @@ class SessionAuthorizationTest {
 
         assertEquals(200, userResponse.getStatus());
         assertNotNull(userRequest.getAttribute(AuthContext.REQUEST_ATTRIBUTE));
+    }
+
+    @Test
+    void internalServiceKeyAllowsAuthorizedServiceAndRejectsInvalidKey() throws Exception {
+        MockHttpServletRequest badKeyRequest =
+                new MockHttpServletRequest("GET", "/api/admin/dashboard");
+        badKeyRequest.addHeader("X-Internal-Service-Key", "wrong-internal-key");
+        MockHttpServletResponse badKeyResponse = new MockHttpServletResponse();
+
+        authenticationFilter.doFilter(badKeyRequest, badKeyResponse, new MockFilterChain());
+        assertEquals(401, badKeyResponse.getStatus());
+
+        MockHttpServletRequest validKeyRequest =
+                new MockHttpServletRequest("GET", "/api/admin/dashboard");
+        validKeyRequest.addHeader("X-Internal-Service-Key", "test-internal-service-secret-2026");
+        MockHttpServletResponse validKeyResponse = new MockHttpServletResponse();
+
+        authenticationFilter.doFilter(validKeyRequest, validKeyResponse, new MockFilterChain());
+        assertEquals(200, validKeyResponse.getStatus());
+        assertNotNull(validKeyRequest.getAttribute(AuthContext.REQUEST_ATTRIBUTE));
     }
 }

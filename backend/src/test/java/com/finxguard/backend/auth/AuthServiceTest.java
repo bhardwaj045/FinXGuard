@@ -2,7 +2,6 @@ package com.finxguard.backend.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -10,12 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest
-@TestPropertySource(properties = "finxguard.admin-registration-key=test-admin-secret-key")
 class AuthServiceTest {
 
     @Autowired
@@ -99,63 +95,69 @@ class AuthServiceTest {
 
     @Test
     @Transactional
-    void synchronizeAdminRegistrationWithAccessKeyEnforcesSecurity() {
+    void synchronizeSupabaseProfileAlwaysAssignsUserRoleEvenIfAdminRequested() {
+        SupabaseTokenVerifier.SupabaseUser sbUser =
+                new SupabaseTokenVerifier.SupabaseUser(
+                        "sb-admin-attempt-1",
+                        "attempt@finxguard.com",
+                        "Attempt User",
+                        "ADMIN");
+
+        AuthenticatedUser profile =
+                authService.synchronizeSupabaseProfile(sbUser, "Attempt User");
+
+        assertEquals("USER", profile.role());
+    }
+
+    @Test
+    @Transactional
+    void synchronizeSupabaseProfileLinksPreProvisionedAdminAccountByEmail() {
+        String adminId = "pre-provisioned-admin-id";
+        jdbcTemplate.update(
+                """
+                INSERT INTO app_users (id, name, email, password_hash, role, created_at, supabase_user_id)
+                VALUES (?, 'System Admin', 'admin@finxguard.com', NULL, 'ADMIN', CURRENT_TIMESTAMP, NULL)
+                """,
+                adminId);
+
         SupabaseTokenVerifier.SupabaseUser sbAdmin =
                 new SupabaseTokenVerifier.SupabaseUser(
                         "sb-admin-1",
                         "admin@finxguard.com",
-                        "Initial Admin",
-                        "ADMIN");
+                        "System Admin",
+                        "USER");
 
-        // Default credentials (FinXGuardAdmin2026) must be rejected with 403 Forbidden
-        assertThrows(ResponseStatusException.class, () ->
-                authService.synchronizeSupabaseProfile(
-                        sbAdmin,
-                        "Initial Admin",
-                        "ADMIN",
-                        "FinXGuardAdmin2026"));
+        AuthenticatedUser synced =
+                authService.synchronizeSupabaseProfile(sbAdmin, "System Admin");
 
-        // Invalid access key must be rejected with 403 Forbidden
-        assertThrows(ResponseStatusException.class, () ->
-                authService.synchronizeSupabaseProfile(
-                        sbAdmin,
-                        "Initial Admin",
-                        "ADMIN",
-                        "wrong-key"));
-
-        // Valid access key succeeds for initial admin
-        AuthenticatedUser adminProfile =
-                authService.synchronizeSupabaseProfile(
-                        sbAdmin,
-                        "Initial Admin",
-                        "ADMIN",
-                        "test-admin-secret-key");
-
-        assertEquals("ADMIN", adminProfile.role());
-
-        // Attempting to register a second administrator must be rejected with 409 Conflict
-        SupabaseTokenVerifier.SupabaseUser sbAdmin2 =
-                new SupabaseTokenVerifier.SupabaseUser(
-                        "sb-admin-2",
-                        "admin2@finxguard.com",
-                        "Second Admin",
-                        "ADMIN");
-
-        assertThrows(ResponseStatusException.class, () ->
-                authService.synchronizeSupabaseProfile(
-                        sbAdmin2,
-                        "Second Admin",
-                        "ADMIN",
-                        "test-admin-secret-key"));
+        assertEquals(adminId, synced.id());
+        assertEquals("ADMIN", synced.role());
     }
 
     @Test
-    void securityPolicyEnforcementRejectsWeakAndDefaultKeys() {
-        assertTrue(AuthService.isSecureAdminKey("cryptographically-strong-secret-2026"));
-        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("FinXGuardAdmin2026"));
-        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("admin"));
-        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("short-secret"));
-        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey(null));
-        org.junit.jupiter.api.Assertions.assertFalse(AuthService.isSecureAdminKey("   "));
+    @Transactional
+    void registerAndLoginLocalUserCreatesAndVerifiesSession() {
+        AuthService.LocalAuthResult registered =
+                authService.registerLocalUser("Local User", "localuser@finxguard.com", "StrongPass123!");
+
+        assertEquals("USER", registered.user().role());
+        assertTrue(registered.token().startsWith("local."));
+        assertTrue(authService.findUserByLocalSessionToken(registered.token()).isPresent());
+
+        AuthService.LocalAuthResult loggedIn =
+                authService.loginLocal("localuser@finxguard.com", "StrongPass123!");
+        assertEquals(registered.user().id(), loggedIn.user().id());
+        assertTrue(authService.findUserByLocalSessionToken(loggedIn.token()).isPresent());
+
+        authService.revokeLocalSession(loggedIn.token());
+        assertTrue(authService.findUserByLocalSessionToken(loggedIn.token()).isEmpty());
+
+        AuthService.LocalResetResult reset = authService.requestLocalPasswordReset("localuser@finxguard.com");
+        assertNotNull(reset.resetToken());
+        authService.confirmLocalPasswordReset(reset.resetToken(), "UpdatedPass456!");
+
+        AuthService.LocalAuthResult loggedInAfterReset =
+                authService.loginLocal("localuser@finxguard.com", "UpdatedPass456!");
+        assertEquals(registered.user().id(), loggedInAfterReset.user().id());
     }
 }

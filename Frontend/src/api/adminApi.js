@@ -14,5 +14,11 @@ export const adminApi = {
     backendRequest('/admin/algorithm'),
 
   getSystemConfig: () =>
-    backendRequest('/admin/configuration')
+    backendRequest('/admin/configuration'),
+
+  updateSystemConfig: (config) =>
+    backendRequest('/admin/configuration', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
 };

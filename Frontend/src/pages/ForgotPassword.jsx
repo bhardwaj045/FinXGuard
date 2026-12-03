@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
+import { backendRequest } from '../services/http';
 import {
   Shield,
   Mail,
@@ -15,11 +16,18 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [localResetToken, setLocalResetToken] = useState('');
   const [error, setError] = useState('');
+
+  const isNetworkAuthFailure = (err) => {
+    const msg = (err?.message || '').toLowerCase();
+    return msg.includes('failed to fetch') || msg.includes('network') || msg.includes('fetch');
+  };
 
   const handleSendResetLink = async (e) => {
     e.preventDefault();
     setError('');
+    setLocalResetToken('');
 
     const trimmedEmail = email.trim().toLowerCase();
 
@@ -34,17 +42,36 @@ export default function ForgotPassword() {
       const redirectUrl =
         `${window.location.origin}/reset-password`;
 
-      const { error: resetError } =
-        await supabase.auth.resetPasswordForEmail(
+      let resetResult;
+      try {
+        resetResult = await supabase.auth.resetPasswordForEmail(
           trimmedEmail,
           {
             redirectTo: redirectUrl
           }
         );
+      } catch (networkErr) {
+        if (!isNetworkAuthFailure(networkErr)) {
+          throw networkErr;
+        }
+        resetResult = { error: networkErr };
+      }
 
-      if (resetError) {
+      if (resetResult?.error) {
+        if (isNetworkAuthFailure(resetResult.error)) {
+          const localReset = await backendRequest('/auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ email: trimmedEmail })
+          });
+          if (localReset?.resetToken) {
+            setLocalResetToken(localReset.resetToken);
+          }
+          setSubmitted(true);
+          return;
+        }
+
         throw new Error(
-          resetError.message ||
+          resetResult.error.message ||
           'Unable to send password recovery email.'
         );
       }
@@ -80,7 +107,7 @@ export default function ForgotPassword() {
               </h1>
 
               <p className="mt-2 text-sm leading-6 text-[#9FB0C3] sm:text-base">
-                Reset your FinXGuard account password securely via Supabase Auth.
+                Reset your FinXGuard account password securely.
               </p>
             </div>
           )}
@@ -109,9 +136,23 @@ export default function ForgotPassword() {
               </p>
 
               <div className="mt-6 flex flex-col gap-3">
+                {localResetToken && (
+                  <Link
+                    to={`/reset-password?token=${encodeURIComponent(localResetToken)}`}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#19C99A] px-6 py-3 text-sm font-semibold text-[#07111F] transition hover:bg-[#19C99A]/90"
+                  >
+                    Continue to Reset Password
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
+
                 <Link
                   to="/user/login"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#19C99A] px-6 py-3 text-sm font-semibold text-[#07111F] transition hover:bg-[#19C99A]/90"
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition ${
+                    localResetToken
+                      ? 'border border-[#29445D] bg-[#0D2033] text-[#F4F7FB] hover:border-[#19C99A]'
+                      : 'bg-[#19C99A] text-[#07111F] hover:bg-[#19C99A]/90'
+                  }`}
                 >
                   Return to Login
                   <ArrowRight className="h-4 w-4" />

@@ -3,13 +3,26 @@ package com.finxguard.consumer_service.service;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.finxguard.consumer_service.dao.SystemConfigDao;
 import com.finxguard.consumer_service.model.BehavioralFeatures;
 import com.finxguard.consumer_service.model.RuleResult;
 
 @Service
 public class DecisionEngine implements RiskEvaluator {
+
+    private final SystemConfigDao systemConfigDao;
+
+    public DecisionEngine() {
+        this(null);
+    }
+
+    @Autowired
+    public DecisionEngine(SystemConfigDao systemConfigDao) {
+        this.systemConfigDao = systemConfigDao;
+    }
 
     public static class DecisionOutput {
         public final int riskScore;
@@ -36,14 +49,20 @@ public class DecisionEngine implements RiskEvaluator {
             RuleResult ruleResult,
             BehavioralFeatures behavioralFeatures) {
 
+        SystemConfigDao.FraudConfigSnapshot config = systemConfigDao != null
+                ? systemConfigDao.getConfig()
+                : SystemConfigDao.FraudConfigSnapshot.defaults();
+        double mlFraudThreshold = config.mlFraudThreshold();
+        double amountAnomalyMultiplier = config.amountAnomalyMultiplier();
+
         int mlComponentScore = (fraudProbability != null) ? (int) Math.round(fraudProbability * 50.0) : 0; // 0 to 50
         int ruleComponentScore = ruleResult != null ? (int) Math.round(ruleResult.getRuleScore() * 0.50) : 0; // 0 to 50
 
-        // Additional behavioral anomaly score component using Top-3 Approved Baseline
+        // Additional behavioral anomaly score component using Approved Baseline
         int behavioralBonus = 0;
         if (behavioralFeatures != null && behavioralFeatures.getPriorTxCount() > 0) {
-            if (behavioralFeatures.isHighAmount() || behavioralFeatures.getAmountDeviationRatio() >= 15.0) {
-                behavioralBonus += 30; // Strong risk signal for 15x anomaly
+            if (behavioralFeatures.isHighAmount() || behavioralFeatures.getAmountDeviationRatio() >= amountAnomalyMultiplier) {
+                behavioralBonus += 30; // Strong risk signal for anomaly multiplier breach
             }
         }
 
@@ -69,7 +88,7 @@ public class DecisionEngine implements RiskEvaluator {
         }
 
         String decision;
-        if (combinedRiskScore >= 70 && (fraudProbability != null && fraudProbability >= 0.90)) {
+        if (combinedRiskScore >= 70 && (fraudProbability != null && fraudProbability >= mlFraudThreshold)) {
             decision = "BLOCKED";
         }  else if (combinedRiskScore >= 30  || (ruleResult != null  && ruleResult.getReasons() != null && !ruleResult.getReasons().isEmpty())
         || (behavioralFeatures != null

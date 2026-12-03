@@ -5,8 +5,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.finxguard.consumer_service.dao.SystemConfigDao;
 import com.finxguard.consumer_service.model.BehavioralFeatures;
 import com.finxguard.consumer_service.model.TransactionEvent;
 import com.finxguard.consumer_service.repository.TransactionRepository;
@@ -15,13 +17,22 @@ import com.finxguard.consumer_service.repository.TransactionRepository;
 public class FeatureEngineeringService {
 
     private final TransactionRepository transactionRepository;
+    private final SystemConfigDao systemConfigDao;
 
     private static final Set<String> HIGH_RISK_CATEGORIES = Set.of(
             "CASINO", "CRYPTO", "GAMBLING", "LUXURY_JEWELRY", "WIRE_TRANSFER"
     );
 
     public FeatureEngineeringService(TransactionRepository transactionRepository) {
+        this(transactionRepository, null);
+    }
+
+    @Autowired
+    public FeatureEngineeringService(
+            TransactionRepository transactionRepository,
+            SystemConfigDao systemConfigDao) {
         this.transactionRepository = transactionRepository;
+        this.systemConfigDao = systemConfigDao;
     }
 
     public BehavioralFeatures extractBehavioralFeatures(TransactionEvent event) {
@@ -29,26 +40,35 @@ public class FeatureEngineeringService {
         Double eventAmount = event.getAmount();
         double amount = eventAmount != null ? eventAmount : 0.0;
 
-        // 1. Query user's top 3 APPROVED (legitimate) transactions ONLY
-        List<Double> top3Approved = transactionRepository.findTop3ApprovedAmountsByUserId(userId);
-        int approvedCount = (top3Approved != null) ? top3Approved.size() : 0;
+        SystemConfigDao.FraudConfigSnapshot config = systemConfigDao != null
+                ? systemConfigDao.getConfig()
+                : SystemConfigDao.FraudConfigSnapshot.defaults();
+        int requiredHistory = Math.max(1, config.minUserHistory());
+        double anomalyMultiplier = Math.max(1.0, config.amountAnomalyMultiplier());
+
+        // 1. Query user's top N APPROVED (legitimate) transactions ONLY
+        List<Double> topApproved = systemConfigDao != null && requiredHistory != 3
+                ? systemConfigDao.findTopApprovedAmountsByUserId(userId, requiredHistory)
+                : transactionRepository.findTop3ApprovedAmountsByUserId(userId);
+        int approvedCount = (topApproved != null) ? topApproved.size() : 0;
 
         double userBaselineAvg = 0.0;
         double amountDeviationRatio = 1.0;
         boolean isHighAmount = false;
 
-        if (top3Approved != null && approvedCount >= 3) {
+        if (topApproved != null && approvedCount >= requiredHistory) {
             double sum = 0.0;
-
-            for (Double approvedAmount : top3Approved) {
+            int sampleCount = Math.min(approvedCount, requiredHistory);
+            for (int i = 0; i < sampleCount; i++) {
+                Double approvedAmount = topApproved.get(i);
                 sum += approvedAmount != null ? approvedAmount : 0.0;
             }
 
-            userBaselineAvg = sum / 3.0;
+            userBaselineAvg = sum / sampleCount;
 
             if (userBaselineAvg > 0) {
                 amountDeviationRatio = amount / userBaselineAvg;
-                isHighAmount = amountDeviationRatio >= 15.0;
+                isHighAmount = amountDeviationRatio >= anomalyMultiplier;
             }
         }
 

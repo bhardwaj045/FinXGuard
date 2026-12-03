@@ -1,13 +1,25 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
-import { User, Shield } from 'lucide-react';
+import { User, Shield, Menu, X } from 'lucide-react';
 
-export default function Header() {
+export default function Header({ mobileNavOpen = false, onToggleMobileNav }) {
   const { currentUser, role } = useAuth();
 
   return (
-    <header className="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between sticky top-0 z-30">
+    <header className="fixed top-0 inset-x-0 h-[57px] bg-slate-900 border-b border-slate-800 px-4 sm:px-6 flex items-center justify-between z-30">
       <div className="flex items-center gap-3">
+        {onToggleMobileNav && (
+          <button
+            type="button"
+            onClick={onToggleMobileNav}
+            aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileNavOpen}
+            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-700 bg-slate-800/80 text-slate-200 hover:border-emerald-500/50 hover:text-emerald-400 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+        )}
+
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center">
             <Shield className="w-4 h-4 text-emerald-400" />

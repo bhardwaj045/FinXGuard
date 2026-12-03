@@ -30,6 +30,32 @@ public class AuthController {
         this.tokenVerifier = tokenVerifier;
     }
 
+    @PostMapping("/login")
+    public ResponseEntity<AuthService.LocalAuthResult> login(
+            @Valid @RequestBody LoginRequest body) {
+        return ResponseEntity.ok(authService.loginLocal(body.email(), body.password()));
+    }
+
+    @PostMapping("/register")
+    public ResponseEntity<AuthService.LocalAuthResult> register(
+            @Valid @RequestBody RegisterRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(authService.registerLocalUser(body.name(), body.email(), body.password()));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<AuthService.LocalResetResult> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest body) {
+        return ResponseEntity.ok(authService.requestLocalPasswordReset(body.email()));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest body) {
+        authService.confirmLocalPasswordReset(body.token(), body.newPassword());
+        return ResponseEntity.noContent().build();
+    }
+
     /*
      * Call this after Supabase signup has produced a valid session,
      * or after the user confirms their email and signs in.
@@ -47,15 +73,11 @@ public class AuthController {
                 tokenVerifier.verify(accessToken);
 
         String requestedName = body == null ? null : body.name();
-        String requestedRole = body == null ? null : body.role();
-        String accessKey = body == null ? null : body.accessKey();
 
         AuthenticatedUser profile =
                 authService.synchronizeSupabaseProfile(
                         supabaseUser,
-                        requestedName,
-                        requestedRole,
-                        accessKey);
+                        requestedName);
 
         return ResponseEntity.ok(profile);
     }
@@ -75,7 +97,11 @@ public class AuthController {
      * This endpoint does not revoke a legacy Spring session.
      */
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout() {
+    public ResponseEntity<Void> logout(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            authService.revokeLocalSession(authorization.substring(7).trim());
+        }
         return ResponseEntity.noContent().build();
     }
 
@@ -99,8 +125,26 @@ public class AuthController {
     }
 
     public record ProfileSyncRequest(
-            @Size(max = 160) String name,
-            String role,
-            String accessKey) {
+            @Size(max = 160) String name) {
+    }
+
+    public record LoginRequest(
+            @NotBlank @Email String email,
+            @NotBlank String password) {
+    }
+
+    public record RegisterRequest(
+            @NotBlank @Size(max = 160) String name,
+            @NotBlank @Email String email,
+            @NotBlank @Size(min = 8, max = 128) String password) {
+    }
+
+    public record ForgotPasswordRequest(
+            @NotBlank @Email String email) {
+    }
+
+    public record ResetPasswordRequest(
+            @NotBlank String token,
+            @NotBlank @Size(min = 8, max = 128) String newPassword) {
     }
 }

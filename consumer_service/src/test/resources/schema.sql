@@ -25,3 +25,14 @@ CREATE TABLE IF NOT EXISTS transactions (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS system_config (
+    id INT PRIMARY KEY,
+    ml_fraud_threshold DOUBLE PRECISION NOT NULL DEFAULT 0.90,
+    amount_anomaly_multiplier DOUBLE PRECISION NOT NULL DEFAULT 15.0,
+    min_user_history INT NOT NULL DEFAULT 3,
+    velocity_threshold INT NOT NULL DEFAULT 5,
+    velocity_window INT NOT NULL DEFAULT 60,
+    updated_by VARCHAR(320),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+

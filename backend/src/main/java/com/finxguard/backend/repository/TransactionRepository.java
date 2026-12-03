@@ -22,7 +22,7 @@ public interface TransactionRepository extends CrudRepository<Transaction, Long>
             @Param("transactionId") String transactionId,
             @Param("userId") String userId);
 
-    @Query("SELECT * FROM transactions ORDER BY transaction_time DESC LIMIT 100")
+    @Query("SELECT * FROM transactions ORDER BY COALESCE(transaction_time, created_at) DESC, id DESC")
     List<Transaction> findAllOrdered();
 
     @Query("SELECT * FROM transactions WHERE decision IN ('BLOCKED', 'REVIEW') OR risk_score >= 50 ORDER BY transaction_time DESC LIMIT 100")

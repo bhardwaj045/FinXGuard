@@ -2,14 +2,16 @@ package com.finxguard.backend.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,40 +26,14 @@ public class AuthService {
     private final JdbcTemplate jdbcTemplate;
     private final BCryptPasswordEncoder passwordEncoder =
             new BCryptPasswordEncoder();
-    private final String adminRegistrationKey;
+    private final SecureRandom secureRandom = new SecureRandom();
+    private static final long LOCAL_SESSION_HOURS = 24;
 
-    public static final int MIN_ADMIN_KEY_LENGTH = 16;
-    public static final Set<String> DISALLOWED_ADMIN_KEYS = Set.of(
-            "FinXGuardAdmin2026",
-            "admin",
-            "admin123",
-            "password",
-            "secret",
-            "default",
-            "root",
-            "12345678"
-    );
+    public record LocalAuthResult(String token, AuthenticatedUser user) {}
+    public record LocalResetResult(String message, String resetToken) {}
 
-    public static boolean isSecureAdminKey(String key) {
-        if (key == null || key.isBlank() || key.trim().length() < MIN_ADMIN_KEY_LENGTH) {
-            return false;
-        }
-        for (String disallowed : DISALLOWED_ADMIN_KEYS) {
-            if (disallowed.equalsIgnoreCase(key.trim())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public AuthService(
-            JdbcTemplate jdbcTemplate,
-            @Value("${finxguard.admin-registration-key:}")
-            String adminRegistrationKey) {
-
+    public AuthService(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.adminRegistrationKey = adminRegistrationKey;
-
         initializeTables();
     }
 
@@ -124,15 +100,6 @@ public class AuthService {
     public AuthenticatedUser synchronizeSupabaseProfile(
             SupabaseTokenVerifier.SupabaseUser supabaseUser,
             String requestedName) {
-        return synchronizeSupabaseProfile(supabaseUser, requestedName, null, null);
-    }
-
-    @Transactional
-    public AuthenticatedUser synchronizeSupabaseProfile(
-            SupabaseTokenVerifier.SupabaseUser supabaseUser,
-            String requestedName,
-            String requestedRole,
-            String accessKey) {
 
         if (supabaseUser == null
                 || supabaseUser.id() == null
@@ -213,57 +180,9 @@ public class AuthService {
             return existing;
         }
 
+        // Public registration and profile synchronization always assign USER role.
+        // Administrator accounts must be provisioned directly in the database.
         String targetRole = "USER";
-        String candidateRole = requestedRole != null && !requestedRole.isBlank()
-                ? requestedRole
-                : supabaseUser.role();
-
-        if ("ADMIN".equalsIgnoreCase(candidateRole)) {
-            if (accessKey != null && DISALLOWED_ADMIN_KEYS.stream().anyMatch(d -> d.equalsIgnoreCase(accessKey.trim()))) {
-                throw new ResponseStatusException(
-                        HttpStatus.FORBIDDEN,
-                        "Default administrator credentials have been permanently removed. A secure environment-configured key is required.");
-            }
-
-            if (adminRegistrationKey == null || adminRegistrationKey.isBlank()) {
-                throw new ResponseStatusException(
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                        "Administrator registration is not configured. Enforce a secure FINXGUARD_ADMIN_REGISTRATION_KEY in the environment.");
-            }
-
-            if (!isSecureAdminKey(adminRegistrationKey)) {
-                throw new ResponseStatusException(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "Configured administrator registration key does not meet security policy (minimum 16 characters and must not be a default credential).");
-            }
-
-            if (!constantTimeEquals(adminRegistrationKey, accessKey)) {
-                throw new ResponseStatusException(
-                        HttpStatus.FORBIDDEN,
-                        "Administrator registration key is invalid");
-            }
-
-            jdbcTemplate.queryForObject(
-                    """
-                    SELECT id
-                    FROM admin_registration_guard
-                    WHERE id = 1
-                    FOR UPDATE
-                    """,
-                    Integer.class);
-
-            Integer admins = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM app_users WHERE role = 'ADMIN'",
-                    Integer.class);
-
-            if (admins != null && admins > 0) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "The initial administrator already exists");
-            }
-
-            targetRole = "ADMIN";
-        }
 
         String userId = UUID.randomUUID().toString();
         LocalDateTime createdAt = LocalDateTime.now();
@@ -298,6 +217,216 @@ public class AuthService {
     }
 
     // ---------------------------------------------------------
+    // LOCAL POSTGRESQL AUTHENTICATION (FALLBACK / DIRECT)
+    // ---------------------------------------------------------
+
+    @Transactional
+    public LocalAuthResult loginLocal(String email, String password) {
+        String normalizedEmail = normalizeEmail(email);
+        if (password == null || password.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
+        }
+
+        List<LocalUserRow> users = jdbcTemplate.query(
+                """
+                SELECT id, name, email, password_hash, role, created_at
+                FROM app_users
+                WHERE LOWER(email) = LOWER(?)
+                LIMIT 1
+                """,
+                (rs, rowNum) -> new LocalUserRow(
+                        new AuthenticatedUser(
+                                rs.getString("id"),
+                                rs.getString("name"),
+                                rs.getString("email"),
+                                rs.getString("role"),
+                                rs.getTimestamp("created_at").toLocalDateTime()),
+                        rs.getString("password_hash")),
+                normalizedEmail);
+
+        if (users.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
+        }
+
+        LocalUserRow row = users.get(0);
+        if (row.passwordHash() == null || !passwordEncoder.matches(password, row.passwordHash())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
+        }
+
+        String rawToken = issueLocalSession(row.user().id());
+        return new LocalAuthResult(rawToken, row.user());
+    }
+
+    @Transactional
+    public LocalAuthResult registerLocalUser(String name, String email, String password) {
+        String normalizedEmail = normalizeEmail(email);
+        String normalizedName = normalizeName(name);
+        if (password == null || password.length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must contain at least 8 characters.");
+        }
+
+        if (accountExists(normalizedEmail)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists.");
+        }
+
+        String userId = UUID.randomUUID().toString();
+        LocalDateTime createdAt = LocalDateTime.now();
+        String passwordHash = passwordEncoder.encode(password);
+
+        try {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO app_users (id, name, email, password_hash, role, created_at)
+                    VALUES (?, ?, ?, ?, 'USER', ?)
+                    """,
+                    userId,
+                    normalizedName,
+                    normalizedEmail,
+                    passwordHash,
+                    createdAt);
+        } catch (DuplicateKeyException ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists.");
+        }
+
+        AuthenticatedUser user = new AuthenticatedUser(userId, normalizedName, normalizedEmail, "USER", createdAt);
+        String rawToken = issueLocalSession(userId);
+        return new LocalAuthResult(rawToken, user);
+    }
+
+    public Optional<AuthenticatedUser> findUserByLocalSessionToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return Optional.empty();
+        }
+        String tokenHash = sha256Hex(rawToken.trim());
+        List<AuthenticatedUser> found = jdbcTemplate.query(
+                """
+                SELECT u.id, u.name, u.email, u.role, u.created_at
+                FROM auth_sessions s
+                JOIN app_users u ON u.id = s.user_id
+                WHERE s.token_hash = ?
+                  AND s.expires_at > CURRENT_TIMESTAMP
+                LIMIT 1
+                """,
+                (rs, rowNum) -> mapUser(rs),
+                tokenHash);
+        return found.stream().findFirst();
+    }
+
+    @Transactional
+    public void revokeLocalSession(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return;
+        }
+        jdbcTemplate.update("DELETE FROM auth_sessions WHERE token_hash = ?", sha256Hex(rawToken.trim()));
+    }
+
+    @Transactional
+    public LocalResetResult requestLocalPasswordReset(String email) {
+        String normalizedEmail = normalizeEmail(email);
+        List<String> ids = jdbcTemplate.query(
+                """
+                SELECT id
+                FROM app_users
+                WHERE LOWER(email) = LOWER(?)
+                LIMIT 1
+                """,
+                (rs, rowNum) -> rs.getString("id"),
+                normalizedEmail);
+
+        if (ids.isEmpty()) {
+            return new LocalResetResult(
+                    "If an account exists for this email, password recovery has been prepared.",
+                    null);
+        }
+
+        String userId = ids.get(0);
+        String resetToken = UUID.randomUUID().toString();
+        LocalDateTime expiresAt = LocalDateTime.now().plusHours(1);
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO password_reset_tokens (token, user_id, expires_at, used)
+                VALUES (?, ?, ?, FALSE)
+                """,
+                resetToken,
+                userId,
+                expiresAt);
+
+        return new LocalResetResult(
+                "Password recovery token generated for local authentication.",
+                resetToken);
+    }
+
+    @Transactional
+    public void confirmLocalPasswordReset(String token, String newPassword) {
+        if (token == null || token.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reset token is required.");
+        }
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must contain at least 8 characters.");
+        }
+
+        List<String> userIds = jdbcTemplate.query(
+                """
+                SELECT user_id
+                FROM password_reset_tokens
+                WHERE token = ?
+                  AND used = FALSE
+                  AND expires_at > CURRENT_TIMESTAMP
+                LIMIT 1
+                """,
+                (rs, rowNum) -> rs.getString("user_id"),
+                token.trim());
+
+        if (userIds.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid, used, or expired password recovery token.");
+        }
+
+        String userId = userIds.get(0);
+        String passwordHash = passwordEncoder.encode(newPassword);
+
+        jdbcTemplate.update(
+                "UPDATE app_users SET password_hash = ? WHERE id = ?",
+                passwordHash,
+                userId);
+
+        jdbcTemplate.update(
+                "UPDATE password_reset_tokens SET used = TRUE WHERE token = ?",
+                token.trim());
+    }
+
+    private String issueLocalSession(String userId) {
+        byte[] bytes = new byte[32];
+        secureRandom.nextBytes(bytes);
+        String rawToken = "local." + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String tokenHash = sha256Hex(rawToken);
+        LocalDateTime expiresAt = LocalDateTime.now().plusHours(LOCAL_SESSION_HOURS);
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+                VALUES (?, ?, ?)
+                """,
+                tokenHash,
+                userId,
+                expiresAt);
+        return rawToken;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
+        }
+    }
+
+    private record LocalUserRow(AuthenticatedUser user, String passwordHash) {}
+
+    // ---------------------------------------------------------
     // DATABASE INITIALIZATION
     // ---------------------------------------------------------
 
@@ -325,20 +454,6 @@ private void initializeTables() {
 
     jdbcTemplate.execute(
             """
-            CREATE TABLE IF NOT EXISTS admin_registration_guard (
-                id INTEGER PRIMARY KEY
-            )
-            """);
-
-    try {
-        jdbcTemplate.update(
-                "INSERT INTO admin_registration_guard (id) VALUES (1)");
-    } catch (DuplicateKeyException ignored) {
-        // Guard already exists.
-    }
-
-    jdbcTemplate.execute(
-            """
             ALTER TABLE app_users
             ADD COLUMN IF NOT EXISTS supabase_user_id VARCHAR(128)
             """);
@@ -348,6 +463,27 @@ private void initializeTables() {
             """
             CREATE UNIQUE INDEX IF NOT EXISTS ux_app_users_supabase_user_id
             ON app_users (supabase_user_id)
+            """);
+
+    jdbcTemplate.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash VARCHAR(64) PRIMARY KEY,
+                user_id VARCHAR(36) NOT NULL,
+                expires_at TIMESTAMP NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE
+            )
+            """);
+
+    jdbcTemplate.execute(
+            """
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                token VARCHAR(100) PRIMARY KEY,
+                user_id VARCHAR(36) NOT NULL,
+                expires_at TIMESTAMP NOT NULL,
+                used BOOLEAN NOT NULL DEFAULT FALSE,
+                FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE
+            )
             """);
 }
 
@@ -393,18 +529,5 @@ private void initializeTables() {
         }
 
         return normalized;
-    }
-
-    private static boolean constantTimeEquals(
-            String expected,
-            String supplied) {
-
-        if (expected == null || supplied == null) {
-            return false;
-        }
-
-        return MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                supplied.getBytes(StandardCharsets.UTF_8));
     }
 }

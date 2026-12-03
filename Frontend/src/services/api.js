@@ -31,6 +31,10 @@ export async function fetchSystemConfig() {
   return adminApi.getSystemConfig();
 }
 
+export async function updateSystemConfig(config) {
+  return adminApi.updateSystemConfig(config);
+}
+
 export async function fetchUserAlerts() {
   return transactionApi.getMyAlerts();
 }

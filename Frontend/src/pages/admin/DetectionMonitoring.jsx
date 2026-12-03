@@ -6,6 +6,7 @@ import RiskBadge from '../../components/RiskBadge';
 import LoadingState from '../../components/LoadingState';
 import EmptyState from '../../components/EmptyState';
 import TransactionDetailModal from '../../components/TransactionDetailModal';
+import { matchesDateFilter } from '../../utils/dateFilters';
 
 export default function DetectionMonitoring() {
   const [transactions, setTransactions] = useState([]);
@@ -15,6 +16,7 @@ export default function DetectionMonitoring() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [riskFilter, setRiskFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL');
+  const [selectedDate, setSelectedDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [userFilter, setUserFilter] = useState('');
   const [selectedTx, setSelectedTx] = useState(null);
@@ -53,12 +55,8 @@ export default function DetectionMonitoring() {
     const user = String(tx.userEmail || tx.userId || '').toLowerCase();
     if (userFilter.trim() && !user.includes(userFilter.trim().toLowerCase())) return false;
 
-    if (dateFilter !== 'ALL') {
-      const txTime = tx.createdAt ? new Date(tx.createdAt).getTime() : 0;
-      const age = Date.now() - txTime;
-      if (dateFilter === 'TODAY' && age > 86400000) return false;
-      if (dateFilter === 'THIS_WEEK' && age > 86400000 * 7) return false;
-      if (dateFilter === 'THIS_MONTH' && age > 86400000 * 30) return false;
+    if (!matchesDateFilter(tx, { dateFilter, selectedDate })) {
+      return false;
     }
 
     if (searchQuery.trim()) {
@@ -108,71 +106,96 @@ export default function DetectionMonitoring() {
       )}
 
       {/* Filter Control Toolbar */}
-      <div className="bg-[#102438] border border-[#29445D] rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-        {/* Search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#71869C] absolute left-3 top-2.5" />
+      <div className="bg-[#102438] border border-[#29445D] rounded-xl p-4 space-y-3">
+        {/* Row 1: Text Search Inputs */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="relative md:col-span-2">
+            <Search className="w-4 h-4 text-[#71869C] absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by Transaction ID, User Email, Merchant..."
+              className="w-full h-9 bg-[#0D2033] border border-[#29445D] rounded-lg pl-9 pr-3.5 text-xs text-[#F4F7FB] placeholder-[#71869C] focus:outline-none focus:border-[#19C99A]"
+            />
+          </div>
+
           <input
             type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Transaction ID, User Email, Merchant..."
-            className="w-full bg-[#0D2033] border border-[#29445D] rounded-lg pl-9 pr-3.5 py-2 text-xs text-[#F4F7FB] placeholder-[#71869C] focus:outline-none focus:border-[#19C99A]"
+            value={userFilter}
+            onChange={(e) => setUserFilter(e.target.value)}
+            placeholder="Filter by user ID or email"
+            aria-label="Filter detection cases by user"
+            className="w-full h-9 rounded-lg border border-[#29445D] bg-[#0D2033] px-3.5 text-xs text-[#F4F7FB] placeholder-[#71869C] focus:border-[#19C99A] focus:outline-none"
           />
         </div>
 
-        <input
-          type="text"
-          value={userFilter}
-          onChange={(e) => setUserFilter(e.target.value)}
-          placeholder="Filter by user ID or email"
-          aria-label="Filter detection cases by user"
-          className="max-w-xs rounded-lg border border-[#29445D] bg-[#0D2033] px-3.5 py-2 text-xs text-[#F4F7FB] placeholder-[#71869C] focus:border-[#19C99A] focus:outline-none"
-        />
-
-        {/* Status & Risk Filters */}
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[#9FB0C3] font-medium">Date:</span>
+        {/* Row 2: Sequential Date, Decision & Risk Tier Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+          <label className="flex items-center gap-2 min-w-0">
+            <span className="text-[#9FB0C3] font-medium whitespace-nowrap">Date:</span>
             <select
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#19C99A]"
+              onChange={(e) => { setDateFilter(e.target.value); if (e.target.value !== 'ALL') setSelectedDate(''); }}
+              aria-label="Filter detection cases by date range"
+              className="w-full h-9 bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 focus:outline-none focus:border-[#19C99A]"
             >
               <option value="ALL">All Time</option>
-              <option value="TODAY">Last 24 Hours</option>
+              <option value="TODAY">Today</option>
+              <option value="YESTERDAY">Previous Day</option>
               <option value="THIS_WEEK">Past 7 Days</option>
               <option value="THIS_MONTH">Past 30 Days</option>
             </select>
+          </label>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[#9FB0C3] font-medium whitespace-nowrap">Exact Date:</span>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => { setSelectedDate(e.target.value); if (e.target.value) setDateFilter('ALL'); }}
+              aria-label="Search detection cases by exact date"
+              className="flex-1 min-w-0 h-9 bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 focus:outline-none focus:border-[#19C99A]"
+            />
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate('')}
+                className="h-9 rounded-lg border border-[#29445D] px-2.5 text-[#9FB0C3] hover:text-white cursor-pointer shrink-0"
+              >
+                Clear
+              </button>
+            )}
           </div>
-          <div className="flex items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-[#9FB0C3]" />
-            <span className="text-[#9FB0C3] font-medium">Decision:</span>
+
+          <label className="flex items-center gap-2 min-w-0">
+            <Filter className="w-3.5 h-3.5 text-[#9FB0C3] shrink-0" />
+            <span className="text-[#9FB0C3] font-medium whitespace-nowrap">Decision:</span>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#19C99A]"
+              className="w-full h-9 bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 focus:outline-none focus:border-[#19C99A]"
             >
               <option value="ALL">All Decisions</option>
               <option value="REVIEW">REVIEW</option>
               <option value="BLOCKED">BLOCKED</option>
               <option value="APPROVED">APPROVED</option>
             </select>
-          </div>
+          </label>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[#9FB0C3] font-medium">Risk Tier:</span>
+          <label className="flex items-center gap-2 min-w-0">
+            <span className="text-[#9FB0C3] font-medium whitespace-nowrap">Risk Tier:</span>
             <select
               value={riskFilter}
               onChange={(e) => setRiskFilter(e.target.value)}
-              className="bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#19C99A]"
+              className="w-full h-9 bg-[#0D2033] border border-[#29445D] text-[#F4F7FB] rounded-lg px-2.5 focus:outline-none focus:border-[#19C99A]"
             >
               <option value="ALL">All Scores</option>
               <option value="HIGH">High Risk (70+)</option>
               <option value="MEDIUM">Medium Risk (30-69)</option>
               <option value="LOW">Low Risk (&lt;30)</option>
             </select>
-          </div>
+          </label>
         </div>
       </div>
 
@@ -304,7 +327,7 @@ export default function DetectionMonitoring() {
                 {/* Decision */}
                 <td className="py-4 px-4 text-center align-top">
                   <StatusBadge
-                    status={tx.decision || 'UNPROCESSED'}
+                    status={tx.decision || tx.status || 'UNPROCESSED'}
                   />
                 </td>
 

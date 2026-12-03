@@ -83,13 +83,29 @@ export default function AlgorithmManagement() {
             {metrics.map(([label, value]) => (
               <div key={label} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
                 <span className="mb-1 block text-xs text-slate-400">{label}</span>
-                <span className="font-mono text-xl font-bold text-slate-300">
-                  {value == null ? 'Not available' : value}
+                <span className="font-mono text-xl font-bold text-emerald-400">
+                  {value == null
+                    ? 'Not available'
+                    : typeof value === 'number'
+                    ? `${(value * 100).toFixed(2)}%`
+                    : value}
                 </span>
                 {value == null && <span className="mt-1 block text-[10px] text-slate-500">No measured value is published by the backend.</span>}
               </div>
             ))}
           </div>
+
+          {metadata.evaluationDataset && (
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-[11px] text-slate-300 space-y-1">
+              <div className="font-semibold text-slate-200">{metadata.evaluationDataset}</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-slate-400 font-mono">
+                {metadata.aucRoc != null && <span>AUC-ROC: {(metadata.aucRoc * 100).toFixed(2)}%</span>}
+                {metadata.specificity != null && <span>Specificity: {(metadata.specificity * 100).toFixed(2)}%</span>}
+                {metadata.medianLatencyUs != null && <span>P50 Latency: {metadata.medianLatencyUs} µs</span>}
+                {metadata.p99LatencyUs != null && <span>P99 Latency: {metadata.p99LatencyUs} µs</span>}
+              </div>
+            </div>
+          )}
 
           <div className="border-t border-slate-800 pt-3">
             <p className="mb-2 text-xs font-semibold text-slate-400">Application model features</p>

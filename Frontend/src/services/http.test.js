@@ -53,18 +53,4 @@ describe('requestApi authentication errors', () => {
     expect(session.has(SESSION_TOKEN_KEY)).toBe(false);
     expect(dispatchEvent).toHaveBeenCalledOnce();
   });
-
-  it('explains that initial admin registration must be configured for a 503', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      new Response('Administrator registration is not configured', { status: 503 })
-    ));
-
-    await expect(requestApi('http://backend/api', '/auth/admin/register', {
-      method: 'POST',
-      body: '{}'
-    })).rejects.toMatchObject({
-      message: 'Initial administrator registration is not configured. Ask the system operator to configure the admin registration key.',
-      status: 503
-    });
-  });
 });

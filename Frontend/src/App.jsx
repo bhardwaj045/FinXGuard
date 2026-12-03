@@ -6,7 +6,8 @@ import RoleProtectedRoute from './components/RoleProtectedRoute';
 import Layout from './components/Layout';
 
 import LandingPage from './pages/LandingPage';
-import Login from './pages/Login';
+import UserLogin from './pages/user/UserLogin';
+import AdminLogin from './pages/admin/AdminLogin';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
@@ -58,13 +59,13 @@ export default function App() {
           {/* User Login */}
           <Route
             path="/user/login"
-            element={<Login role="USER" />}
+            element={<UserLogin />}
           />
 
           {/* Admin Login */}
           <Route
             path="/admin/login"
-            element={<Login role="ADMIN" />}
+            element={<AdminLogin />}
           />
 
           {/* Forgot Password */}
@@ -82,13 +83,7 @@ export default function App() {
           {/* User Registration */}
           <Route
             path="/user/register"
-            element={<Register role="USER" />}
-          />
-
-          {/* Admin Registration */}
-          <Route
-            path="/admin/register"
-            element={<Register role="ADMIN" />}
+            element={<Register />}
           />
 
           {/* ==================== USER ==================== */}

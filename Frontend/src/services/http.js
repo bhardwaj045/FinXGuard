@@ -16,9 +16,6 @@ function userFacingMessage(status, serverMessage, path, method) {
   if (status === 403) return serverMessage || 'You do not have permission to access this resource.';
   if (status === 404) return serverMessage || 'The requested resource was not found.';
   if (status === 409) return serverMessage || 'An account with this email already exists.';
-  if (status === 503 && path === '/auth/admin/register' && method === 'POST') {
-    return 'Initial administrator registration is not configured. Ask the system operator to configure the admin registration key.';
-  }
   if (status >= 500) return 'FinXGuard services are temporarily unavailable.';
   return serverMessage || `Request failed (${status}).`;
 }

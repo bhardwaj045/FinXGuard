@@ -2,6 +2,8 @@
 package com.finxguard.backend.auth;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
@@ -54,7 +56,11 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
         // Allow trusted internal service key for inter-service communication
         String serviceKey = request.getHeader(INTERNAL_KEY_HEADER);
-        if (internalServiceKey != null && !internalServiceKey.isBlank() && internalServiceKey.equals(serviceKey)) {
+        if (internalServiceKey != null && !internalServiceKey.isBlank()
+                && serviceKey != null
+                && MessageDigest.isEqual(
+                        internalServiceKey.getBytes(StandardCharsets.UTF_8),
+                        serviceKey.getBytes(StandardCharsets.UTF_8))) {
             AuthenticatedUser systemUser = new AuthenticatedUser(
                     "system-internal-service",
                     "System Service",
@@ -77,36 +83,43 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        SupabaseTokenVerifier.SupabaseUser supabaseUser;
-        try {
-            supabaseUser = tokenVerifier.verify(token);
-        } catch (ResponseStatusException ex) {
-            response.sendError(
-                    ex.getStatusCode().value(),
-                    ex.getReason());
-            return;
-        } catch (Exception ex) {
-            response.sendError(
-                    HttpStatus.UNAUTHORIZED.value(),
-                    "Invalid or expired Supabase session.");
-            return;
-        }
+        Optional<AuthenticatedUser> localUser = authService.findUserByLocalSessionToken(token);
+        AuthenticatedUser principal;
 
-        Optional<AuthenticatedUser> user =
-                authService.findUserBySupabaseId(supabaseUser.id());
-
-        if (user.isEmpty()) {
+        if (localUser.isPresent()) {
+            principal = localUser.get();
+        } else {
+            SupabaseTokenVerifier.SupabaseUser supabaseUser;
             try {
-                user = Optional.of(authService.synchronizeSupabaseProfile(supabaseUser, null));
+                supabaseUser = tokenVerifier.verify(token);
+            } catch (ResponseStatusException ex) {
+                response.sendError(
+                        ex.getStatusCode().value(),
+                        ex.getReason());
+                return;
             } catch (Exception ex) {
                 response.sendError(
                         HttpStatus.UNAUTHORIZED.value(),
-                        "User profile synchronization failed.");
+                        "Invalid or expired session.");
                 return;
             }
-        }
 
-        AuthenticatedUser principal = user.get();
+            Optional<AuthenticatedUser> user =
+                    authService.findUserBySupabaseId(supabaseUser.id());
+
+            if (user.isEmpty()) {
+                try {
+                    user = Optional.of(authService.synchronizeSupabaseProfile(supabaseUser, null));
+                } catch (Exception ex) {
+                    response.sendError(
+                            HttpStatus.UNAUTHORIZED.value(),
+                            "User profile synchronization failed.");
+                    return;
+                }
+            }
+
+            principal = user.get();
+        }
 
         String roleRequired = requiredRole(path, method);
 
@@ -137,7 +150,11 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
             return false;
         }
 
-        return path.equals("/api/auth/profile/sync")
+        return path.equals("/api/auth/login")
+                || path.equals("/api/auth/register")
+                || path.equals("/api/auth/forgot-password")
+                || path.equals("/api/auth/reset-password")
+                || path.equals("/api/auth/profile/sync")
                 || path.equals("/api/auth/logout");
     }
 

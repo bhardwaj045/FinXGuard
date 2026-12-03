@@ -33,16 +33,28 @@ public class RuleEngineClient {
     }
 
     public RuleResult evaluateRules(TransactionEvent event) {
+        return evaluateRules(event, null, null);
+    }
+
+    public RuleResult evaluateRules(TransactionEvent event, Integer velocityThreshold, Integer velocityWindow) {
         try {
             return restClient.post()
-                    .uri(uriBuilder -> uriBuilder
-                            .path("/api/rules/evaluate")
-                            .queryParam("userId", event.getUserId())
-                            .queryParam("amount", event.getAmount())
-                            .queryParam("country", event.getCountry())
-                            .queryParam("deviceId", event.getDeviceId())
-                            .queryParam("merchantCategory", event.getMerchantCategory())
-                            .build())
+                    .uri(uriBuilder -> {
+                        uriBuilder
+                                .path("/api/rules/evaluate")
+                                .queryParam("userId", event.getUserId())
+                                .queryParam("amount", event.getAmount())
+                                .queryParam("country", event.getCountry())
+                                .queryParam("deviceId", event.getDeviceId())
+                                .queryParam("merchantCategory", event.getMerchantCategory());
+                        if (velocityThreshold != null) {
+                            uriBuilder.queryParam("velocityThreshold", velocityThreshold);
+                        }
+                        if (velocityWindow != null) {
+                            uriBuilder.queryParam("velocityWindow", velocityWindow);
+                        }
+                        return uriBuilder.build();
+                    })
                     .retrieve()
                     .body(RuleResult.class);
         } catch (Exception e) {

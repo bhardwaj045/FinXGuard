@@ -77,7 +77,8 @@ FinXGuard/
 │   │   ├── dao/                        # Direct JDBC TransactionJdbcDao (DataSourceUtils managed)
 │   │   ├── model/                      # Transaction, FraudFeedback, AppUser entities
 │   │   ├── repository/                 # TransactionRepository, FraudFeedbackRepository
-│   │   └── service/                    # TransactionService, AuthService, FeedbackService
+│   │   ├── service/                    # TransactionService, AuthService, FeedbackService
+│   │   └── servlet/                    # AuditReportServlet (HttpServlet + JDBC JSON/HTML audit report)
 │   └── pom.xml                         # Spring Boot 4.1.1 + Actuator + Prometheus
 │
 ├── consumer_service/                   # Kafka Consumer, Feature Engineering & Decision Engine
@@ -120,7 +121,7 @@ FinXGuard/
 │   └── package.json
 │
 ├── database/
-│   ├── schema.sql                      # PostgreSQL 24-column audit ledger & feedback schemas
+│   ├── schema.sql                      # Complete PostgreSQL schema (app_users, auth_sessions, password_reset_tokens, transactions, fraud_feedback)
 │   └── supabase_auth_migration.sql     # Supabase RBAC user profiles & synchronizer
 │
 ├── docker/
@@ -160,7 +161,7 @@ Launch services in separate terminal windows:
 * **Rules Engine:** `cd rules_engine && .\mvnw.cmd spring-boot:run` (Port 8083)
 * **Consumer Service:** `cd consumer_service && .\mvnw.cmd spring-boot:run` (Port 8082)
 * **Producer Service:** `cd producer-service && .\mvnw.cmd spring-boot:run` (Port 8081)
-* **Backend:** set `FINXGUARD_ADMIN_REGISTRATION_KEY` to a strong, one-time setup key in the backend terminal, then run `cd backend && .\mvnw.cmd spring-boot:run` (Port 8080). In PowerShell, use `$env:FINXGUARD_ADMIN_REGISTRATION_KEY = '<one-time-key>'`. Keep the key out of source control. It is required to create the initial administrator through `/admin/register`; public registration always creates USER accounts.
+* **Backend:** `cd backend && .\mvnw.cmd spring-boot:run` (Port 8080). Public registration always creates `USER` accounts; administrator accounts are provisioned directly in PostgreSQL (`app_users`).
 
 ### 5. Launch React Dashboard
 Run the frontend:

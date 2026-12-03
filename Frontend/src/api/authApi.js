@@ -13,12 +13,6 @@ export const authApi = {
       body: JSON.stringify({ name, email, password })
     }),
 
-  registerAdmin: (name, email, password, accessKey) =>
-    backendRequest('/auth/admin/register', {
-      method: 'POST',
-      body: JSON.stringify({ name, email, password, accessKey })
-    }),
-
   getCurrentUser: () =>
     backendRequest('/auth/me'),
 

@@ -51,32 +51,24 @@ describe('Portal Navigation and Routing Tests', () => {
     expect(screen.getByText('Secure console access for fraud detection and system telemetry.')).toBeInTheDocument();
   });
 
-  // TEST 3: In portal selector, click User Login -> Expected: /user/login and User Login page
-  it('TEST 3: clicking User Login in portal selector updates URL to /user/login and renders User Login', () => {
-    window.history.pushState({}, '', '/admin/login');
-    render(<App />);
-
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator Login');
-
-    const userLoginBtn = screen.getByRole('button', { name: /User Login/i });
-    fireEvent.click(userLoginBtn);
-
-    expect(window.location.pathname).toBe('/user/login');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('User Login');
-  });
-
-  // TEST 4: In portal selector, click Admin Login -> Expected: /admin/login and Administrator Login page
-  it('TEST 4: clicking Admin Login in portal selector updates URL to /admin/login and renders Administrator Login', () => {
+  // TEST 3: Separate User Login page has no Admin Login switcher and links to user registration
+  it('TEST 3: /user/login is a separate User Login page without Admin Login toggle', () => {
     window.history.pushState({}, '', '/user/login');
     render(<App />);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('User Login');
+    expect(screen.queryByRole('button', { name: /Admin Login/i })).toBeNull();
+    expect(screen.getByRole('link', { name: /Register here/i })).toHaveAttribute('href', '/user/register');
+  });
 
-    const adminLoginBtn = screen.getByRole('button', { name: /Admin Login/i });
-    fireEvent.click(adminLoginBtn);
+  // TEST 4: Separate Admin Login page has no User Login switcher and no registration link
+  it('TEST 4: /admin/login is a separate Administrator Login page without User Login toggle or registration', () => {
+    window.history.pushState({}, '', '/admin/login');
+    render(<App />);
 
-    expect(window.location.pathname).toBe('/admin/login');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator Login');
+    expect(screen.queryByRole('button', { name: /User Login/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Register here/i })).toBeNull();
   });
 
   // TEST 5: Refresh /user/login -> Expected: User Login

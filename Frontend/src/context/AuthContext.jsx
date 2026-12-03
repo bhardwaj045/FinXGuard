@@ -24,6 +24,13 @@ export function AuthProvider({ children }) {
     // Initial session restoration
     const restoreSession = async () => {
       try {
+        const storedToken = sessionStorage.getItem(SESSION_TOKEN_KEY);
+        if (storedToken) {
+          const profile = await backendRequest('/auth/me');
+          setCurrentUser(profile);
+          return;
+        }
+
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error || !session) {
           sessionStorage.removeItem(SESSION_TOKEN_KEY);
@@ -63,43 +70,75 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  const isNetworkAuthFailure = (err) => {
+    const msg = (err?.message || '').toLowerCase();
+    return msg.includes('failed to fetch') || msg.includes('network') || msg.includes('fetch');
+  };
+
   const login = async (email, password, expectedRole = null) => {
     setAuthError(null);
     const normalizedEmail = email.trim().toLowerCase();
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: normalizedEmail,
-        password
-      });
+      let profile = null;
+      let usedSupabase = false;
 
-      if (error) {
-        if (error.message.includes('Email not confirmed')) {
-          throw new Error('Please verify your email address before signing in.');
+      let supabaseResult;
+      try {
+        supabaseResult = await supabase.auth.signInWithPassword({
+          email: normalizedEmail,
+          password
+        });
+      } catch (networkErr) {
+        if (!isNetworkAuthFailure(networkErr)) {
+          throw networkErr;
         }
-        if (error.message.includes('Invalid login credentials')) {
-          throw new Error('Invalid email or password.');
-        }
-        throw new Error(error.message || 'Login failed.');
+        supabaseResult = { error: networkErr };
       }
 
-      if (!data.session?.access_token) {
-        throw new Error('No active session returned. Please verify your email.');
+      if (supabaseResult?.error) {
+        if (isNetworkAuthFailure(supabaseResult.error)) {
+          // Fall back to direct FinXGuard backend PostgreSQL auth when Supabase host is unreachable
+          const localAuth = await backendRequest('/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({ email: normalizedEmail, password })
+          });
+          sessionStorage.setItem(SESSION_TOKEN_KEY, localAuth.token);
+          profile = localAuth.user;
+        } else {
+          const msg = supabaseResult.error.message || '';
+          if (msg.includes('Email not confirmed')) {
+            throw new Error('Please verify your email address before signing in.');
+          }
+          if (msg.includes('Invalid login credentials')) {
+            throw new Error('Invalid email or password.');
+          }
+          throw new Error(msg || 'Login failed.');
+        }
+      } else {
+        if (!supabaseResult.data?.session?.access_token) {
+          throw new Error('No active session returned. Please verify your email.');
+        }
+
+        usedSupabase = true;
+        sessionStorage.setItem(SESSION_TOKEN_KEY, supabaseResult.data.session.access_token);
+
+        // Synchronize authenticated identity to PostgreSQL profile
+        profile = await backendRequest('/auth/profile/sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: supabaseResult.data.user?.user_metadata?.full_name || supabaseResult.data.user?.user_metadata?.name
+          })
+        });
       }
-
-      sessionStorage.setItem(SESSION_TOKEN_KEY, data.session.access_token);
-
-      // Synchronize authenticated identity to PostgreSQL profile
-      const profile = await backendRequest('/auth/profile/sync', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: data.user?.user_metadata?.full_name || data.user?.user_metadata?.name
-        })
-      });
 
       // Role check based on PostgreSQL-backed profile
       if (expectedRole && profile.role !== expectedRole) {
-        await supabase.auth.signOut().catch(() => {});
+        if (usedSupabase) {
+          await supabase.auth.signOut().catch(() => {});
+        } else if (sessionStorage.getItem(SESSION_TOKEN_KEY)) {
+          await backendRequest('/auth/logout', { method: 'POST' }).catch(() => {});
+        }
         sessionStorage.removeItem(SESSION_TOKEN_KEY);
         setCurrentUser(null);
         if (expectedRole === 'ADMIN' && profile.role === 'USER') {
@@ -120,7 +159,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const register = async ({ name, email, password, confirmPassword, role = 'USER', accessKey }) => {
+  const register = async ({ name, email, password, confirmPassword }) => {
     setAuthError(null);
     const normalizedEmail = email.trim().toLowerCase();
     const trimmedName = name.trim();
@@ -135,29 +174,49 @@ export function AuthProvider({ children }) {
       return false;
     }
 
-    if (role === 'ADMIN' && (!accessKey || !accessKey.trim())) {
-      setAuthError('Please enter the administrator access key.');
-      return false;
-    }
-
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: trimmedName,
-            role
+      let supabaseResult;
+      try {
+        supabaseResult = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: {
+            data: {
+              full_name: trimmedName,
+              role: 'USER'
+            }
           }
+        });
+      } catch (networkErr) {
+        if (!isNetworkAuthFailure(networkErr)) {
+          throw networkErr;
         }
-      });
+        supabaseResult = { error: networkErr };
+      }
 
-      if (error) {
-        if (error.message.includes('already registered')) {
+      if (supabaseResult?.error) {
+        if (isNetworkAuthFailure(supabaseResult.error)) {
+          const localAuth = await backendRequest('/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({ name: trimmedName, email: normalizedEmail, password })
+          });
+          sessionStorage.setItem(SESSION_TOKEN_KEY, localAuth.token);
+          setCurrentUser(localAuth.user);
+          setHasLoggedOut(false);
+          return {
+            user: localAuth.user,
+            session: { access_token: localAuth.token },
+            needsEmailVerification: false
+          };
+        }
+        const msg = supabaseResult.error.message || '';
+        if (msg.includes('already registered')) {
           throw new Error('An account with this email already exists.');
         }
-        throw new Error(error.message || 'Registration failed.');
+        throw new Error(msg || 'Registration failed.');
       }
+
+      const data = supabaseResult.data;
 
       // If an immediate session is issued (email auto-confirmation enabled)
       if (data.session) {
@@ -166,9 +225,7 @@ export function AuthProvider({ children }) {
         const profile = await backendRequest('/auth/profile/sync', {
           method: 'POST',
           body: JSON.stringify({
-            name: trimmedName,
-            role,
-            accessKey: role === 'ADMIN' ? accessKey.trim() : undefined
+            name: trimmedName
           })
         });
 
@@ -187,10 +244,10 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     try {
-      await supabase.auth.signOut().catch(() => {});
       if (sessionStorage.getItem(SESSION_TOKEN_KEY)) {
         await backendRequest('/auth/logout', { method: 'POST' }).catch(() => {});
       }
+      await supabase.auth.signOut().catch(() => {});
     } finally {
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
       setCurrentUser(null);

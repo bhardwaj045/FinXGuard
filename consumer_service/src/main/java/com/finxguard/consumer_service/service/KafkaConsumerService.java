@@ -2,6 +2,7 @@ package com.finxguard.consumer_service.service;
 
 import java.time.LocalDateTime;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import com.example.FraudScorer;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finxguard.consumer_service.client.RuleEngineClient;
+import com.finxguard.consumer_service.dao.SystemConfigDao;
 import com.finxguard.consumer_service.model.BehavioralFeatures;
 import com.finxguard.consumer_service.model.RuleResult;
 import com.finxguard.consumer_service.model.Transaction;
@@ -28,6 +30,7 @@ public class KafkaConsumerService {
     private final FeatureEngineeringService featureEngineeringService;
     private final RiskAnalysisExecutor riskAnalysisExecutor;
     private final TransactionMetrics transactionMetrics;
+    private final SystemConfigDao systemConfigDao;
 
     private final FraudScorer fraudScorer;
     private final ApplicationFraudScorer applicationFraudScorer;
@@ -41,6 +44,21 @@ public class KafkaConsumerService {
             RiskAnalysisExecutor riskAnalysisExecutor,
             TransactionMetrics transactionMetrics,
             @Value("${ml.model.path:ml/model/fraud_model.ser}") String modelPath) {
+        this(transactionRepository, objectMapper, ruleEngineClient, decisionEngine,
+                featureEngineeringService, riskAnalysisExecutor, transactionMetrics, null, modelPath);
+    }
+
+    @Autowired
+    public KafkaConsumerService(
+            TransactionRepository transactionRepository,
+            ObjectMapper objectMapper,
+            RuleEngineClient ruleEngineClient,
+            DecisionEngine decisionEngine,
+            FeatureEngineeringService featureEngineeringService,
+            RiskAnalysisExecutor riskAnalysisExecutor,
+            TransactionMetrics transactionMetrics,
+            @Autowired(required = false) SystemConfigDao systemConfigDao,
+            @Value("${ml.model.path:ml/model/fraud_model.ser}") String modelPath) {
 
         this.transactionRepository = transactionRepository;
         this.objectMapper = objectMapper;
@@ -49,6 +67,7 @@ public class KafkaConsumerService {
         this.featureEngineeringService = featureEngineeringService;
         this.riskAnalysisExecutor = riskAnalysisExecutor;
         this.transactionMetrics = transactionMetrics;
+        this.systemConfigDao = systemConfigDao;
 
 
 
@@ -151,8 +170,12 @@ public class KafkaConsumerService {
 
 
 
-            RuleResult ruleResult =
-                    ruleEngineClient.evaluateRules(event);
+            SystemConfigDao.FraudConfigSnapshot runtimeConfig = systemConfigDao != null
+                    ? systemConfigDao.getConfig()
+                    : SystemConfigDao.FraudConfigSnapshot.defaults();
+            RuleResult ruleResult = (runtimeConfig.velocityThreshold() == 5 && runtimeConfig.velocityWindow() == 60)
+                    ? ruleEngineClient.evaluateRules(event)
+                    : ruleEngineClient.evaluateRules(event, runtimeConfig.velocityThreshold(), runtimeConfig.velocityWindow());
             if (ruleResult == null) {
                 throw new IllegalStateException(
                         "Rules Engine returned no evaluation result for transaction "

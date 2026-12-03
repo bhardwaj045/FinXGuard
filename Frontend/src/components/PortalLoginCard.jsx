@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -12,11 +11,20 @@ import {
   EyeOff
 } from 'lucide-react';
 
-export default function Login({ role: initialRole = 'USER' }) {
-  // The route decides which login page is rendered:
-  // /user/login or /admin/login
-  const activeRole = initialRole === 'ADMIN' ? 'ADMIN' : 'USER';
-
+/**
+ * Shared portal login card parameterized by portal role configuration.
+ * Keeps UserLogin and AdminLogin separate pages without duplicating form logic.
+ */
+export default function PortalLoginCard({
+  role,
+  title,
+  subtitle,
+  emailLabel,
+  emailPlaceholder,
+  submitLabel,
+  accentBadgeText,
+  showRegisterLink = false
+}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,7 +35,7 @@ export default function Login({ role: initialRole = 'USER' }) {
 
   useEffect(() => {
     setAuthError(null);
-  }, [activeRole, setAuthError]);
+  }, [role, setAuthError]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,7 +43,7 @@ export default function Login({ role: initialRole = 'USER' }) {
     setAuthError(null);
 
     try {
-      const user = await login(email, password, activeRole);
+      const user = await login(email, password, role);
 
       if (user) {
         navigate(user.role === 'ADMIN' ? '/admin' : '/user');
@@ -55,42 +63,20 @@ export default function Login({ role: initialRole = 'USER' }) {
             <Shield className="h-6 w-6" />
           </div>
 
-          {/* Portal Switcher Selector */}
-          <div className="mb-5 flex rounded-xl border border-[#29445D] bg-[#0D2033] p-1">
-            <button
-              type="button"
-              onClick={() => navigate('/user/login')}
-              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
-                activeRole === 'USER'
-                  ? 'bg-[#19C99A] text-[#07111F] shadow'
-                  : 'text-[#9FB0C3] hover:text-[#F4F7FB]'
-              }`}
-            >
-              User Login
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/admin/login')}
-              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
-                activeRole === 'ADMIN'
-                  ? 'bg-[#19C99A] text-[#07111F] shadow'
-                  : 'text-[#9FB0C3] hover:text-[#F4F7FB]'
-              }`}
-            >
-              Admin Login
-            </button>
-          </div>
+          {accentBadgeText && (
+            <div className="mb-3">
+              <span className="inline-flex items-center rounded-full border border-[#19C99A]/30 bg-[#19C99A]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-[#19C99A]">
+                {accentBadgeText}
+              </span>
+            </div>
+          )}
 
           <h1 className="text-3xl font-bold tracking-tight text-[#F4F7FB] sm:text-4xl">
-            {activeRole === 'ADMIN'
-              ? 'Administrator Login'
-              : 'User Login'}
+            {title}
           </h1>
 
           <p className="mt-2 text-sm leading-6 text-[#9FB0C3] sm:text-base">
-            {activeRole === 'ADMIN'
-              ? 'Secure console access for fraud detection and system telemetry.'
-              : 'Sign in to access your real-time credit card fraud protection portal.'}
+            {subtitle}
           </p>
         </div>
 
@@ -114,9 +100,7 @@ export default function Login({ role: initialRole = 'USER' }) {
               htmlFor="login-email"
               className="mb-2 block text-sm font-semibold text-[#F4F7FB]"
             >
-              {activeRole === 'ADMIN'
-                ? 'Admin Email Address'
-                : 'Email Address'}
+              {emailLabel}
             </label>
 
             <div className="relative">
@@ -131,11 +115,7 @@ export default function Login({ role: initialRole = 'USER' }) {
                   setEmail(e.target.value);
                   setAuthError(null);
                 }}
-                placeholder={
-                  activeRole === 'ADMIN'
-                    ? 'admin@finxguard.com'
-                    : 'name@company.com'
-                }
+                placeholder={emailPlaceholder}
                 className="w-full rounded-xl border border-[#29445D] bg-[#0D2033] py-3 pl-10 pr-4 text-sm text-[#F4F7FB] placeholder-[#9FB0C3]/60 transition focus:border-[#19C99A] focus:outline-none focus:ring-2 focus:ring-[#19C99A]/30"
               />
             </div>
@@ -178,12 +158,8 @@ export default function Login({ role: initialRole = 'USER' }) {
               <button
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
-                aria-label={
-                  showPassword ? 'Hide password' : 'Show password'
-                }
-                title={
-                  showPassword ? 'Hide password' : 'Show password'
-                }
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#9FB0C3] transition hover:text-[#19C99A] focus:outline-none focus:ring-2 focus:ring-[#19C99A]/50"
               >
                 {showPassword
@@ -199,37 +175,24 @@ export default function Login({ role: initialRole = 'USER' }) {
             disabled={submitting}
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#19C99A] px-5 py-3 text-base font-semibold text-[#07111F] transition hover:bg-[#19C99A]/90 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[#19C99A] focus:ring-offset-2 focus:ring-offset-[#102438]"
           >
-            <span>
-              {submitting
-                ? 'Authenticating...'
-                : `Sign In to ${
-                    activeRole === 'ADMIN'
-                      ? 'Admin Portal'
-                      : 'User Portal'
-                  }`}
-            </span>
-
+            <span>{submitting ? 'Authenticating...' : submitLabel}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
 
-        {/* Registration link */}
-        <div className="mt-6 text-center text-sm text-[#9FB0C3]">
-          Don't have an account?{' '}
-
-          <Link
-            to={
-              activeRole === 'ADMIN'
-                ? '/admin/register'
-                : '/user/register'
-            }
-            className="font-semibold text-[#19C99A] hover:underline"
-          >
-            Register here
-          </Link>
-        </div>
+        {/* Registration link (User portal only) */}
+        {showRegisterLink && (
+          <div className="mt-6 text-center text-sm text-[#9FB0C3]">
+            Don&apos;t have an account?{' '}
+            <Link
+              to="/user/register"
+              className="font-semibold text-[#19C99A] hover:underline"
+            >
+              Register here
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
 }
-

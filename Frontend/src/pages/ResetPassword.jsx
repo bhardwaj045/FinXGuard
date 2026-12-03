@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
+import { backendRequest } from '../services/http';
 import { Shield, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const localToken = searchParams.get('token');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -18,6 +21,14 @@ export default function ResetPassword() {
 
   useEffect(() => {
     let mounted = true;
+
+    if (localToken) {
+      setHasRecoverySession(true);
+      setCheckingSession(false);
+      return () => {
+        mounted = false;
+      };
+    }
 
     const checkSession = async () => {
       try {
@@ -47,7 +58,7 @@ export default function ResetPassword() {
       mounted = false;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [localToken]);
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
@@ -66,6 +77,18 @@ export default function ResetPassword() {
     setLoading(true);
 
     try {
+      if (localToken) {
+        await backendRequest('/auth/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            token: localToken,
+            newPassword
+          })
+        });
+        setSuccess(true);
+        return;
+      }
+
       const { error: updateError } = await supabase.auth.updateUser({
         password: newPassword
       });
@@ -140,7 +163,7 @@ export default function ResetPassword() {
               <h2 className="text-2xl font-bold">Password Reset Successfully</h2>
 
               <p className="mt-3 text-sm leading-6 text-[#9FB0C3]">
-                Your password has been updated in Supabase Auth. You can now sign in with your new password.
+                Your password has been updated. You can now sign in with your new password.
               </p>
 
               <button

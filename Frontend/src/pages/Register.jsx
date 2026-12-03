@@ -1,18 +1,16 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Shield, Mail, Lock, User, Key, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import { Shield, Mail, Lock, User, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
 
-export default function Register({ role = 'USER' }) {
+export default function Register() {
   const navigate = useNavigate();
-  const isAdmin = role === 'ADMIN';
   const { register, authError, setAuthError } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [accessKey, setAccessKey] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -48,20 +46,13 @@ export default function Register({ role = 'USER' }) {
       return;
     }
 
-    if (isAdmin && !accessKey.trim()) {
-      setAuthError('Please enter the administrator access key.');
-      return;
-    }
-
     setLoading(true);
 
     const result = await register({
       name: trimmedName,
       email: trimmedEmail,
       password,
-      confirmPassword,
-      role: isAdmin ? 'ADMIN' : 'USER',
-      accessKey: isAdmin ? accessKey.trim() : undefined
+      confirmPassword
     });
 
     setLoading(false);
@@ -70,9 +61,9 @@ export default function Register({ role = 'USER' }) {
       if (result.needsEmailVerification) {
         setVerificationPending(true);
       } else {
-        setSuccessMessage(isAdmin ? 'Administrator account created successfully!' : 'Account created successfully!');
+        setSuccessMessage('Account created successfully!');
         setTimeout(() => {
-          navigate(isAdmin ? '/admin' : '/user');
+          navigate('/user');
         }, 1200);
       }
     }
@@ -95,13 +86,11 @@ export default function Register({ role = 'USER' }) {
             </div>
 
             <h1 className="text-3xl font-bold tracking-tight text-[#F4F7FB]">
-              {isAdmin ? 'Administrator Setup' : 'Create FinXGuard Account'}
+              Create FinXGuard Account
             </h1>
 
             <p className="mt-1 text-sm text-[#9FB0C3]">
-              {isAdmin
-                ? 'Create the initial administrator account with your setup access key.'
-                : 'Sign up with Supabase authentication to monitor transactions in real time.'}
+              Sign up with Supabase authentication to monitor transactions in real time.
             </p>
           </div>
 
@@ -118,7 +107,7 @@ export default function Register({ role = 'USER' }) {
               </p>
               <div className="mt-6">
                 <Link
-                  to={isAdmin ? '/admin/login' : '/user/login'}
+                  to="/user/login"
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#19C99A] px-6 py-3 text-sm font-bold text-[#06151F] transition hover:bg-[#38DDB0]"
                 >
                   Proceed to Login
@@ -246,40 +235,13 @@ export default function Register({ role = 'USER' }) {
                   </div>
                 </div>
 
-                {/* ADMIN ACCESS KEY */}
-                {isAdmin && (
-                  <div>
-                    <label htmlFor="reg-access-key" className={labelClass}>Administrator Access Key</label>
-                    <div className="relative">
-                      <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#91A7BC]" />
-                      <input
-                        id="reg-access-key"
-                        type="password"
-                        required
-                        value={accessKey}
-                        onChange={(e) => {
-                          setAccessKey(e.target.value);
-                          setAuthError(null);
-                        }}
-                        placeholder="Enter administrator setup key"
-                        className={`${inputClass} pl-10`}
-                        autoComplete="off"
-                      />
-                    </div>
-                  </div>
-                )}
-
                 {/* SUBMIT BUTTON */}
                 <button
                   type="submit"
                   disabled={loading}
                   className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl bg-[#19C99A] py-3 text-sm font-bold text-[#06151F] transition hover:bg-[#38DDB0] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {loading
-                    ? 'Creating Account...'
-                    : isAdmin
-                      ? 'Create Administrator Account'
-                      : 'Create FinXGuard Account'}
+                  {loading ? 'Creating Account...' : 'Create FinXGuard Account'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>
@@ -288,7 +250,7 @@ export default function Register({ role = 'USER' }) {
               <div className="mt-4 text-center text-sm text-[#9FB0C3]">
                 Already have an account?{' '}
                 <Link
-                  to={isAdmin ? '/admin/login' : '/user/login'}
+                  to="/user/login"
                   className="font-semibold text-[#19C99A] transition hover:text-[#52E0B5]"
                 >
                   Sign in here

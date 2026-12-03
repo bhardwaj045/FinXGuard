@@ -1,11 +1,15 @@
 package com.finxguard.backend.model;
 
+import java.time.LocalDateTime;
+
 public class SystemConfig {
     private double mlFraudThreshold = 0.90;
     private double amountAnomalyMultiplier = 15.0;
     private int minUserHistory = 3;
     private int velocityThreshold = 5;
     private int velocityWindow = 60;
+    private String updatedBy;
+    private LocalDateTime updatedAt;
 
     public SystemConfig() {}
 
@@ -31,4 +35,10 @@ public class SystemConfig {
 
     public int getVelocityWindow() { return velocityWindow; }
     public void setVelocityWindow(int velocityWindow) { this.velocityWindow = velocityWindow; }
+
+    public String getUpdatedBy() { return updatedBy; }
+    public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
+
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }
